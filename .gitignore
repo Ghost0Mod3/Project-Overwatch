@@ -10,3 +10,8 @@ __pycache__/
 .idea/
 Thumbs.db
 Desktop.ini
+
+# Local development backups
+*.before-*.py
+*.backup.py
+*.bak
