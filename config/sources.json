@@ -6,7 +6,7 @@
     "category": "WORLD",
     "region": "GLOBAL",
     "source_type": "PUBLISHER",
-    "enabled": true
+    "enabled": false
   },
   {
     "id": "bbc-technology",
@@ -15,7 +15,7 @@
     "category": "TECHNOLOGY",
     "region": "GLOBAL",
     "source_type": "PUBLISHER",
-    "enabled": true
+    "enabled": false
   },
   {
     "id": "nasa-breaking-news",
@@ -41,6 +41,258 @@
     "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/significant_month.atom",
     "category": "EMERGENCY",
     "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "cisa-all-advisories",
+    "name": "CISA All Advisories",
+    "url": "https://www.cisa.gov/cybersecurity-advisories/all.xml",
+    "category": "CYBER",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "cisa-alerts",
+    "name": "CISA Alerts",
+    "url": "https://www.cisa.gov/cybersecurity-advisories/alerts.xml",
+    "category": "CYBER",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "cisa-cyber-advisories",
+    "name": "CISA Cybersecurity Advisories",
+    "url": "https://www.cisa.gov/cybersecurity-advisories/cybersecurity-advisories.xml",
+    "category": "CYBER",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "cisa-ics-advisories",
+    "name": "CISA ICS Advisories",
+    "url": "https://www.cisa.gov/cybersecurity-advisories/ics-advisories.xml",
+    "category": "INFRASTRUCTURE",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "cisa-medical-advisories",
+    "name": "CISA Medical Advisories",
+    "url": "https://www.cisa.gov/cybersecurity-advisories/ics-medical-advisories.xml",
+    "category": "CYBER",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "cisa-vulnerability-bulletins",
+    "name": "CISA Vulnerability Bulletins",
+    "url": "https://www.cisa.gov/cybersecurity-advisories/bulletins.xml",
+    "category": "CYBER",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "fema-emergency-declarations",
+    "name": "FEMA Emergency Declarations",
+    "url": "https://www.fema.gov/feeds/disasters-emergency.rss",
+    "category": "EMERGENCY",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": false
+  },
+  {
+    "id": "cdc-outbreaks",
+    "name": "CDC Outbreaks",
+    "url": "https://tools.cdc.gov/api/v2/resources/media/285676.rss",
+    "category": "PUBLIC HEALTH",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "cdc-emerging-diseases-ahead",
+    "name": "CDC Emerging Diseases Ahead of Print",
+    "url": "https://wwwnc.cdc.gov/eid/rss/ahead-of-print.xml",
+    "category": "PUBLIC HEALTH",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "cdc-emerging-diseases-expedited",
+    "name": "CDC Emerging Diseases Expedited",
+    "url": "https://wwwnc.cdc.gov/eid/rss/expedited.xml",
+    "category": "PUBLIC HEALTH",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "cdc-travel-notices",
+    "name": "CDC Travel Notices",
+    "url": "https://wwwnc.cdc.gov/travel/rss/notices.xml",
+    "category": "PUBLIC HEALTH",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "dhs-main",
+    "name": "Department of Homeland Security",
+    "url": "https://www.dhs.gov/rss.xml",
+    "category": "HOMELAND",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": false
+  },
+  {
+    "id": "doj-press-releases",
+    "name": "Department of Justice Press Releases",
+    "url": "https://www.justice.gov/prs/rss.xml",
+    "category": "JUSTICE",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "epa-news",
+    "name": "EPA News Releases",
+    "url": "https://www.epa.gov/newsreleases/search/rss",
+    "category": "ENVIRONMENT",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "epa-environmental-assessment",
+    "name": "EPA Environmental Assessment",
+    "url": "https://cfpub.epa.gov/ncea/cfm/rss.cfm?excCol=archive",
+    "category": "ENVIRONMENT",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "treasury-main",
+    "name": "U.S. Treasury",
+    "url": "https://home.treasury.gov/rss.xml",
+    "category": "FINANCIAL",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": false
+  },
+  {
+    "id": "sec-market-data",
+    "name": "SEC and Market Data",
+    "url": "https://www.sec.gov/rss/data",
+    "category": "FINANCIAL",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "nist-news",
+    "name": "NIST News",
+    "url": "https://www.nist.gov/news-events/news/rss.xml",
+    "category": "SCIENCE",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "nist-cybersecurity",
+    "name": "NIST Cybersecurity Insights",
+    "url": "https://www.nist.gov/blogs/cybersecurity-insights/rss.xml",
+    "category": "CYBER",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "nist-communications",
+    "name": "NIST Advanced Communications",
+    "url": "https://www.nist.gov/news-events/Advanced%20communications/rss.xml",
+    "category": "TECHNOLOGY",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "nasa-news",
+    "name": "NASA News Releases",
+    "url": "https://www.nasa.gov/news-release/feed/",
+    "category": "SCIENCE",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "noaa-news",
+    "name": "NOAA News",
+    "url": "https://www.noaa.gov/rss.xml",
+    "category": "ENVIRONMENT",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "nhc-tropical-outlook",
+    "name": "National Hurricane Center Outlook",
+    "url": "https://www.nhc.noaa.gov/gtwo.xml",
+    "category": "EMERGENCY",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "nhc-atlantic",
+    "name": "NHC Atlantic Cyclones",
+    "url": "https://www.nhc.noaa.gov/index-at.xml",
+    "category": "EMERGENCY",
+    "region": "ATLANTIC",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "nhc-eastern-pacific",
+    "name": "NHC Eastern Pacific Cyclones",
+    "url": "https://www.nhc.noaa.gov/index-ep.xml",
+    "category": "EMERGENCY",
+    "region": "PACIFIC",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "usgs-significant-earthquakes",
+    "name": "USGS Significant Earthquakes",
+    "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/significant_month.atom",
+    "category": "EMERGENCY",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "state-department-releases",
+    "name": "State Department Releases",
+    "url": "https://www.state.gov/rss-feed/collected-department-releases/feed/",
+    "category": "DIPLOMATIC",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": false
+  },
+  {
+    "id": "fbi-national-press-releases",
+    "name": "FBI National Press Releases",
+    "url": "https://www.fbi.gov/feeds/national-press-releases/rss.xml",
+    "category": "JUSTICE",
+    "region": "UNITED STATES",
     "source_type": "OFFICIAL",
     "enabled": true
   }

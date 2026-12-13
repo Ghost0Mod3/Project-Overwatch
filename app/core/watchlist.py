@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -21,6 +21,7 @@ class Watchlist:
     match_mode: str = "ANY"
     regions: list[str] = field(default_factory=list)
     categories: list[str] = field(default_factory=list)
+    sources: list[str] = field(default_factory=list)
     enabled: bool = True
 
     def __post_init__(self):
@@ -44,6 +45,11 @@ class Watchlist:
         self.categories = self.normalize_unique_list(
             self.categories,
             uppercase=True,
+        )
+
+        self.sources = self.normalize_unique_list(
+            self.sources,
+            uppercase=False,
         )
 
         self.enabled = bool(self.enabled)
@@ -83,6 +89,10 @@ class Watchlist:
             getattr(article, "category", "")
         ).upper()
 
+        article_source = self.normalize_text(
+            getattr(article, "source", "")
+        )
+
         if (
             self.regions
             and article_region not in self.regions
@@ -92,6 +102,16 @@ class Watchlist:
         if (
             self.categories
             and article_category not in self.categories
+        ):
+            return False
+
+        if (
+            self.sources
+            and not any(
+                source.casefold()
+                == article_source.casefold()
+                for source in self.sources
+            )
         ):
             return False
 

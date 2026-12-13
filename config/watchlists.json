@@ -1,4 +1,4 @@
-﻿[
+[
   {
     "id": "critical-infrastructure",
     "name": "Critical Infrastructure",
@@ -10,6 +10,7 @@
     "match_mode": "ANY",
     "regions": [],
     "categories": [],
+    "sources": [],
     "enabled": true
   },
   {
@@ -27,6 +28,7 @@
       "CYBER",
       "TECHNOLOGY"
     ],
+    "sources": [],
     "enabled": true
   },
   {
@@ -40,6 +42,28 @@
     "regions": [],
     "categories": [
       "EMERGENCY"
+    ],
+    "sources": [],
+    "enabled": true
+  },
+  {
+    "id": "fbi-arrests",
+    "name": "FBI Arrest Reports",
+    "terms": [
+      "arrested",
+      "arrest",
+      "taken into custody",
+      "apprehended",
+      "charged",
+      "indicted"
+    ],
+    "match_mode": "ANY",
+    "regions": [],
+    "categories": [
+      "JUSTICE"
+    ],
+    "sources": [
+      "FBI National Press Releases"
     ],
     "enabled": true
   }
