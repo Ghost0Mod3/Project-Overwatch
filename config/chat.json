@@ -1,0 +1,8 @@
+﻿{
+  "server": "testnet.ergo.chat",
+  "port": 6697,
+  "tls": true,
+  "verify_certificate": true,
+  "channel": "#the-network-test",
+  "nickname_prefix": "network_"
+}
