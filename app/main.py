@@ -1,6 +1,12 @@
 ﻿import sys
+from html import escape
 from pathlib import Path
 
+from app.services.irc_client import (
+    ChatConfig,
+    IRCClientThread,
+    load_chat_config,
+)
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
 from app.services.rss_worker import RSSCollectionThread
@@ -567,6 +573,7 @@ class NetworkChatPage(QWidget):
         super().__init__()
 
         self.connected = False
+        self.irc_thread = None
 
         heading = QLabel("Network Chat")
         heading.setObjectName("pageTitle")
@@ -594,7 +601,7 @@ class NetworkChatPage(QWidget):
         self.connect_button = QPushButton("Connect")
         self.connect_button.setObjectName("primaryButton")
         self.connect_button.clicked.connect(
-            self.show_backend_notice
+            self.toggle_connection
         )
 
         connection_controls = QHBoxLayout()
@@ -712,28 +719,226 @@ class NetworkChatPage(QWidget):
         layout.addLayout(message_row)
         layout.addWidget(security_note)
 
-    def show_backend_notice(self):
+    def toggle_connection(self):
+        if self.connected or (
+            self.irc_thread is not None
+            and self.irc_thread.isRunning()
+        ):
+            self.disconnect_chat()
+        else:
+            self.connect_chat()
+
+    def connect_chat(self):
         server = self.server_input.text().strip()
         nickname = self.nickname_input.text().strip()
         channel = self.channel_input.text().strip()
 
         if not server or not nickname or not channel:
-            self.chat_history.append(
-                '<p style="color:#DC143C;">'
-                "System: Server, nickname, and channel are required."
-                "</p>"
+            self.append_system_message(
+                "Server, nickname, and channel are required.",
+                error=True,
             )
             return
 
-        self.chat_history.append(
-            '<p style="color:#D7B282;">'
-            "System: The chat interface is ready. "
-            "The TLS IRC connection service has not been installed yet."
-            "</p>"
+        if not channel.startswith("#"):
+            self.append_system_message(
+                "Channel names must begin with #.",
+                error=True,
+            )
+            return
+
+        try:
+            base_config = load_chat_config()
+
+            config = ChatConfig(
+                server=server,
+                port=base_config.port,
+                tls=base_config.tls,
+                verify_certificate=(
+                    base_config.verify_certificate
+                ),
+                channel=channel,
+                nickname_prefix=(
+                    base_config.nickname_prefix
+                ),
+            )
+
+            self.irc_thread = IRCClientThread(
+                config=config,
+                nickname=nickname,
+                parent=self,
+            )
+
+        except Exception as error:
+            self.append_system_message(
+                str(error),
+                error=True,
+            )
+            self.irc_thread = None
+            return
+
+        self.connect_button.setText("Cancel")
+        self.connection_status.setText("Connecting...")
+        self.connection_status.setObjectName(
+            "chatConnecting"
+        )
+        self.refresh_status_style()
+
+        self.server_input.setEnabled(False)
+        self.nickname_input.setEnabled(False)
+        self.channel_input.setEnabled(False)
+
+        self.irc_thread.status_changed.connect(
+            self.handle_chat_status
+        )
+        self.irc_thread.connected.connect(
+            self.handle_chat_connected
+        )
+        self.irc_thread.disconnected.connect(
+            self.handle_chat_disconnected
+        )
+        self.irc_thread.client_error.connect(
+            self.handle_chat_error
+        )
+        self.irc_thread.message_received.connect(
+            self.handle_chat_message
+        )
+        self.irc_thread.user_list_received.connect(
+            self.handle_user_list
+        )
+        self.irc_thread.finished.connect(
+            self.handle_chat_thread_finished
         )
 
+        self.append_system_message(
+            f"Connecting securely to {server}..."
+        )
+
+        self.irc_thread.start()
+
+    def disconnect_chat(self):
+        if self.irc_thread is None:
+            self.reset_chat_controls()
+            return
+
+        self.connection_status.setText(
+            "Disconnecting..."
+        )
+        self.connect_button.setEnabled(False)
+        self.message_input.setEnabled(False)
+        self.send_button.setEnabled(False)
+
+        self.irc_thread.request_disconnect()
+
+    def handle_chat_status(self, status):
+        self.connection_status.setText(status)
+
+    def handle_chat_connected(self):
+        self.connected = True
+
+        self.connection_status.setText("Connected")
+        self.connection_status.setObjectName(
+            "chatConnected"
+        )
+        self.refresh_status_style()
+
+        self.connect_button.setText("Disconnect")
+        self.connect_button.setEnabled(True)
+
+        self.message_input.setEnabled(True)
+        self.message_input.setPlaceholderText(
+            "Message the channel..."
+        )
+        self.send_button.setEnabled(True)
+
+        self.user_list.clear()
+        self.user_list.setEnabled(True)
+
+        channel = self.channel_input.text().strip()
+        self.channel_list.clear()
+        self.channel_list.addItem(channel)
+        self.channel_list.setCurrentRow(0)
+
+        self.append_system_message(
+            f"Connected to {channel}."
+        )
+
+        self.message_input.setFocus()
+
+    def handle_chat_disconnected(self, reason):
+        if reason and reason not in (
+            "Disconnected",
+            "Client disconnected",
+        ):
+            self.append_system_message(
+                reason,
+                error=True,
+            )
+        else:
+            self.append_system_message(
+                "Disconnected from chat."
+            )
+
+        self.reset_chat_controls()
+
+    def handle_chat_error(self, message):
+        self.append_system_message(
+            message,
+            error=True,
+        )
+
+    def handle_chat_message(
+        self,
+        channel,
+        nickname,
+        message,
+    ):
+        safe_channel = escape(str(channel))
+        safe_nickname = escape(str(nickname))
+        safe_message = escape(str(message))
+
+        if nickname == "System":
+            color = "#9A7E86"
+        else:
+            color = "#D7B282"
+
+        self.chat_history.append(
+            f'<p style="margin:3px 0;">'
+            f'<span style="color:{color};">'
+            f'{safe_nickname}'
+            f'</span>'
+            f'<span style="color:#80515B;">'
+            f' [{safe_channel}]'
+            f'</span>'
+            f'<span style="color:#F1D7AD;">'
+            f': {safe_message}'
+            f'</span>'
+            f'</p>'
+        )
+
+    def handle_user_list(self, users):
+        current_users = {
+            self.user_list.item(index).text()
+            for index in range(
+                self.user_list.count()
+            )
+        }
+
+        for user in users:
+            if user not in current_users:
+                self.user_list.addItem(user)
+
+    def handle_chat_thread_finished(self):
+        if self.irc_thread is not None:
+            self.irc_thread.deleteLater()
+
+        self.irc_thread = None
+
     def send_message(self):
-        if not self.connected:
+        if (
+            not self.connected
+            or self.irc_thread is None
+        ):
             return
 
         message = self.message_input.text().strip()
@@ -741,7 +946,74 @@ class NetworkChatPage(QWidget):
         if not message:
             return
 
+        nickname = self.nickname_input.text().strip()
+        channel = self.channel_input.text().strip()
+
+        self.irc_thread.send_channel_message(message)
         self.message_input.clear()
+
+        self.handle_chat_message(
+            channel,
+            nickname,
+            message,
+        )
+
+    def append_system_message(
+        self,
+        message,
+        error=False,
+    ):
+        safe_message = escape(str(message))
+
+        color = "#DC143C" if error else "#D7B282"
+
+        self.chat_history.append(
+            f'<p style="margin:3px 0;">'
+            f'<span style="color:{color};">'
+            f'System:'
+            f'</span>'
+            f'<span style="color:#9A7E86;">'
+            f' {safe_message}'
+            f'</span>'
+            f'</p>'
+        )
+
+    def reset_chat_controls(self):
+        self.connected = False
+
+        self.connection_status.setText("Disconnected")
+        self.connection_status.setObjectName(
+            "chatDisconnected"
+        )
+        self.refresh_status_style()
+
+        self.connect_button.setText("Connect")
+        self.connect_button.setEnabled(True)
+
+        self.server_input.setEnabled(True)
+        self.nickname_input.setEnabled(True)
+        self.channel_input.setEnabled(True)
+
+        self.message_input.clear()
+        self.message_input.setEnabled(False)
+        self.message_input.setPlaceholderText(
+            "Connect to send a message..."
+        )
+        self.send_button.setEnabled(False)
+
+        self.user_list.clear()
+        self.user_list.addItem("Not connected")
+        self.user_list.setEnabled(False)
+
+    def refresh_status_style(self):
+        self.connection_status.style().unpolish(
+            self.connection_status
+        )
+        self.connection_status.style().polish(
+            self.connection_status
+        )
+        self.connection_status.update()
+
 
 class PlaceholderPage(QWidget):
     def __init__(self, title: str, description: str):
@@ -1130,6 +1402,22 @@ class MainWindow(QMainWindow):
                 min-width: 90px;
             }
 
+
+            QLabel#chatConnected {
+                color: #F1D7AD;
+                background-color: #120407;
+                border: 1px solid #720018;
+                padding: 7px 10px;
+                min-width: 90px;
+            }
+
+            QLabel#chatConnecting {
+                color: #D7B282;
+                background-color: #080304;
+                border: 1px solid #80515B;
+                padding: 7px 10px;
+                min-width: 90px;
+            }
             QLabel#chatSecurityNote {
                 color: #80515B;
                 font-size: 11px;
@@ -1163,6 +1451,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 
