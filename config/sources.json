@@ -6,7 +6,7 @@
     "category": "WORLD",
     "region": "GLOBAL",
     "source_type": "PUBLISHER",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": "bbc-technology",
@@ -15,7 +15,7 @@
     "category": "TECHNOLOGY",
     "region": "GLOBAL",
     "source_type": "PUBLISHER",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": "nasa-breaking-news",
@@ -105,7 +105,7 @@
     "category": "EMERGENCY",
     "region": "UNITED STATES",
     "source_type": "OFFICIAL",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": "cdc-outbreaks",
@@ -150,7 +150,7 @@
     "category": "HOMELAND",
     "region": "UNITED STATES",
     "source_type": "OFFICIAL",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": "doj-press-releases",
@@ -186,7 +186,7 @@
     "category": "FINANCIAL",
     "region": "UNITED STATES",
     "source_type": "OFFICIAL",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": "sec-market-data",
@@ -285,7 +285,7 @@
     "category": "DIPLOMATIC",
     "region": "GLOBAL",
     "source_type": "OFFICIAL",
-    "enabled": false
+    "enabled": true
   },
   {
     "id": "fbi-national-press-releases",
