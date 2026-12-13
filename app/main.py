@@ -7,6 +7,7 @@ from app.services.irc_client import (
     IRCClientThread,
     load_chat_config,
 )
+from app.services.application_state import ApplicationState
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
 from app.services.rss_worker import RSSCollectionThread
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QPushButton,
     QScrollArea,
@@ -59,10 +61,11 @@ class SectionPanel(QFrame):
 
 
 class DashboardPage(QWidget):
-    def __init__(self, open_tab):
+    def __init__(self, open_tab, application_state):
         super().__init__()
 
         self.open_tab = open_tab
+        self.application_state = application_state
 
         logo = QLabel()
         logo.setObjectName("dashboardLogo")
@@ -102,17 +105,57 @@ class DashboardPage(QWidget):
 
         status_panel = SectionPanel("Network Status")
 
+        self.core_value = self.create_status_value(
+            "Core",
+            "Online",
+        )
+        self.rss_value = self.create_status_value(
+            "Collection",
+            "Idle",
+        )
+        self.article_value = self.create_status_value(
+            "Articles",
+            "0",
+        )
+        self.source_value = self.create_status_value(
+            "Sources",
+            "0",
+        )
+        self.chat_value = self.create_status_value(
+            "Network Chat",
+            "Disconnected",
+        )
+        self.refresh_value = self.create_status_value(
+            "Last refresh",
+            "Never",
+        )
+
         status_grid = QGridLayout()
         status_grid.setHorizontalSpacing(30)
         status_grid.setVerticalSpacing(12)
 
-        status_grid.addWidget(self.make_status_label("Core", "Online"), 0, 0)
-        status_grid.addWidget(self.make_status_label("Mode", "Local"), 0, 1)
-        status_grid.addWidget(self.make_status_label("Sources", "Not connected"), 1, 0)
-        status_grid.addWidget(self.make_status_label("Archive", "Ready"), 1, 1)
+        status_grid.addWidget(self.core_value, 0, 0)
+        status_grid.addWidget(self.rss_value, 0, 1)
+        status_grid.addWidget(self.article_value, 1, 0)
+        status_grid.addWidget(self.source_value, 1, 1)
+        status_grid.addWidget(self.chat_value, 2, 0)
+        status_grid.addWidget(self.refresh_value, 2, 1)
 
         status_panel.content_layout.addLayout(status_grid)
-        status_panel.content_layout.addStretch()
+
+        recent_panel = SectionPanel("Recent Intelligence")
+
+        self.recent_list = QListWidget()
+        self.recent_list.setObjectName("dashboardRecentList")
+        self.recent_list.addItem(
+            "No reports collected. Open Active Events and select Refresh."
+        )
+        self.recent_list.setEnabled(False)
+
+        recent_panel.content_layout.addWidget(
+            self.recent_list,
+            1,
+        )
 
         actions_panel = SectionPanel("Open Workspace")
 
@@ -121,8 +164,12 @@ class DashboardPage(QWidget):
             ("Global Signals", 2),
             ("Operations Map", 3),
             ("Watchlists", 4),
-            ("Archive", 6),
-            ("OSINT", 7),
+            ("System Status", 5),
+            ("Network Chat", 6),
+            ("Archive", 7),
+            ("OSINT", 8),
+            ("Sources", 9),
+            ("Settings", 10),
         ]
 
         action_grid = QGridLayout()
@@ -136,16 +183,18 @@ class DashboardPage(QWidget):
                 self.open_tab(target)
             )
 
-            row = index // 2
-            column = index % 2
-            action_grid.addWidget(button, row, column)
+            action_grid.addWidget(
+                button,
+                index // 2,
+                index % 2,
+            )
 
         actions_panel.content_layout.addLayout(action_grid)
-        actions_panel.content_layout.addStretch()
 
         right_column = QVBoxLayout()
         right_column.setSpacing(12)
         right_column.addWidget(status_panel)
+        right_column.addWidget(recent_panel, 1)
         right_column.addWidget(actions_panel)
 
         body = QHBoxLayout()
@@ -157,8 +206,22 @@ class DashboardPage(QWidget):
         layout.setContentsMargins(22, 18, 22, 22)
         layout.addLayout(body)
 
+        self.application_state.snapshot_changed.connect(
+            self.update_snapshot
+        )
+        self.application_state.articles_changed.connect(
+            self.update_recent_articles
+        )
+
+        self.update_snapshot(
+            self.application_state.snapshot
+        )
+
     @staticmethod
-    def make_status_label(name: str, value: str) -> QWidget:
+    def create_status_value(
+        name: str,
+        value: str,
+    ) -> QWidget:
         widget = QWidget()
 
         name_label = QLabel(name)
@@ -166,6 +229,7 @@ class DashboardPage(QWidget):
 
         value_label = QLabel(value)
         value_label.setObjectName("statusValue")
+        value_label.setProperty("valueLabel", True)
 
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -173,15 +237,68 @@ class DashboardPage(QWidget):
         layout.addWidget(name_label)
         layout.addWidget(value_label)
 
+        widget.value_label = value_label
         return widget
 
+    def update_snapshot(self, snapshot):
+        self.rss_value.value_label.setText(
+            snapshot.rss_state
+        )
+        self.article_value.value_label.setText(
+            str(snapshot.article_count)
+        )
+
+        source_text = str(snapshot.source_count)
+
+        if snapshot.source_failures:
+            source_text += (
+                f" active, {snapshot.source_failures} failed"
+            )
+
+        self.source_value.value_label.setText(
+            source_text
+        )
+        self.chat_value.value_label.setText(
+            snapshot.chat_state
+        )
+        self.refresh_value.value_label.setText(
+            snapshot.last_refresh
+        )
+
+    def update_recent_articles(self, articles):
+        self.recent_list.clear()
+
+        recent_articles = list(articles[:8])
+
+        if not recent_articles:
+            self.recent_list.addItem(
+                "No reports currently available."
+            )
+            self.recent_list.setEnabled(False)
+            return
+
+        self.recent_list.setEnabled(True)
+
+        for article in recent_articles:
+            item = QListWidgetItem(
+                f"{article.source}  |  {article.title}"
+            )
+            item.setToolTip(
+                article.summary or article.title
+            )
+            item.setData(
+                Qt.ItemDataRole.UserRole,
+                article.url,
+            )
+            self.recent_list.addItem(item)
 
 class ActiveEventsPage(QWidget):
     collection_completed = Signal(object)
 
-    def __init__(self):
+    def __init__(self, application_state):
         super().__init__()
 
+        self.application_state = application_state
         self.all_articles = []
         self.collection_thread = None
 
@@ -311,6 +428,7 @@ class ActiveEventsPage(QWidget):
             )
 
         self.empty.show()
+        self.application_state.update_collection(result)
         self.collection_completed.emit(result)
         self.collection_thread = None
 
@@ -569,8 +687,10 @@ class SystemStatusPage(QWidget):
 
 
 class NetworkChatPage(QWidget):
-    def __init__(self):
+    def __init__(self, application_state):
         super().__init__()
+
+        self.application_state = application_state
 
         self.connected = False
         self.irc_thread = None
@@ -835,6 +955,7 @@ class NetworkChatPage(QWidget):
 
     def handle_chat_connected(self):
         self.connected = True
+        self.application_state.set_chat_state("Connected")
 
         self.connection_status.setText("Connected")
         self.connection_status.setObjectName(
@@ -980,6 +1101,7 @@ class NetworkChatPage(QWidget):
 
     def reset_chat_controls(self):
         self.connected = False
+        self.application_state.set_chat_state("Disconnected")
 
         self.connection_status.setText("Disconnected")
         self.connection_status.setObjectName(
@@ -1051,22 +1173,30 @@ class MainWindow(QMainWindow):
         self.resize(1600, 950)
         self.setMinimumSize(1100, 720)
 
+        self.application_state = ApplicationState(self)
+
         self.tabs = QTabWidget()
         self.tabs.setObjectName("mainTabs")
         self.tabs.setDocumentMode(True)
         self.tabs.setMovable(False)
 
         self.tabs.addTab(
-            DashboardPage(self.tabs.setCurrentIndex),
+            DashboardPage(
+                self.tabs.setCurrentIndex,
+                self.application_state,
+            ),
             "Dashboard",
         )
-        self.tabs.addTab(ActiveEventsPage(), "Active Events")
+        self.tabs.addTab(
+            ActiveEventsPage(self.application_state),
+            "Active Events",
+        )
         self.tabs.addTab(GlobalSignalsPage(), "Global Signals")
         self.tabs.addTab(OperationsMapPage(), "Operations Map")
         self.tabs.addTab(WatchlistsPage(), "Watchlists")
         self.tabs.addTab(SystemStatusPage(), "System Status")
         self.tabs.addTab(
-            NetworkChatPage(),
+            NetworkChatPage(self.application_state),
             "Network Chat",
         )
         self.tabs.addTab(
@@ -1451,6 +1581,9 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+
 
 
 

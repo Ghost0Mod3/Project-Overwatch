@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 from PySide6.QtCore import QObject, Signal
 
@@ -58,6 +59,10 @@ class ApplicationState(QObject):
             result.articles[:8]
         )
 
+        self.snapshot.last_refresh = datetime.now(
+            timezone.utc
+        ).strftime("%Y-%m-%d %H:%M:%S UTC")
+
         self.articles_changed.emit(
             list(result.articles)
         )
@@ -111,3 +116,4 @@ class ApplicationState(QObject):
         self.snapshot_changed.emit(
             self.snapshot
         )
+

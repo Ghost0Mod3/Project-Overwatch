@@ -1,0 +1,1457 @@
+﻿import sys
+from html import escape
+from pathlib import Path
+
+from app.services.irc_client import (
+    ChatConfig,
+    IRCClientThread,
+    load_chat_config,
+)
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QIcon, QPixmap
+from app.services.rss_worker import RSSCollectionThread
+
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QMainWindow,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QStatusBar,
+    QTabWidget,
+    QTextBrowser,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+APP_ROOT = Path(__file__).resolve().parent.parent
+LOGO_PATH = APP_ROOT / "resources" / "network_logo.png"
+
+
+class SectionPanel(QFrame):
+    def __init__(self, title: str):
+        super().__init__()
+
+        self.setObjectName("sectionPanel")
+
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName("sectionTitle")
+
+        self.content_layout = QVBoxLayout()
+        self.content_layout.setContentsMargins(14, 10, 14, 14)
+        self.content_layout.setSpacing(8)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.title_label)
+        layout.addLayout(self.content_layout, 1)
+
+
+class DashboardPage(QWidget):
+    def __init__(self, open_tab):
+        super().__init__()
+
+        self.open_tab = open_tab
+
+        logo = QLabel()
+        logo.setObjectName("dashboardLogo")
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        pixmap = QPixmap(str(LOGO_PATH))
+
+        if not pixmap.isNull():
+            logo.setPixmap(
+                pixmap.scaled(
+                    420,
+                    420,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        else:
+            logo.setText("THE NETWORK")
+
+        title = QLabel("THE NETWORK")
+        title.setObjectName("dashboardTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        subtitle = QLabel("Global Intelligence System")
+        subtitle.setObjectName("dashboardSubtitle")
+        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        identity_layout = QVBoxLayout()
+        identity_layout.setSpacing(5)
+        identity_layout.addWidget(logo)
+        identity_layout.addWidget(title)
+        identity_layout.addWidget(subtitle)
+
+        identity = QFrame()
+        identity.setObjectName("identityPanel")
+        identity.setLayout(identity_layout)
+
+        status_panel = SectionPanel("Network Status")
+
+        status_grid = QGridLayout()
+        status_grid.setHorizontalSpacing(30)
+        status_grid.setVerticalSpacing(12)
+
+        status_grid.addWidget(self.make_status_label("Core", "Online"), 0, 0)
+        status_grid.addWidget(self.make_status_label("Mode", "Local"), 0, 1)
+        status_grid.addWidget(self.make_status_label("Sources", "Not connected"), 1, 0)
+        status_grid.addWidget(self.make_status_label("Archive", "Ready"), 1, 1)
+
+        status_panel.content_layout.addLayout(status_grid)
+        status_panel.content_layout.addStretch()
+
+        actions_panel = SectionPanel("Open Workspace")
+
+        actions = [
+            ("Active Events", 1),
+            ("Global Signals", 2),
+            ("Operations Map", 3),
+            ("Watchlists", 4),
+            ("Archive", 6),
+            ("OSINT", 7),
+        ]
+
+        action_grid = QGridLayout()
+        action_grid.setSpacing(8)
+
+        for index, (text, tab_index) in enumerate(actions):
+            button = QPushButton(text)
+            button.setObjectName("workspaceButton")
+            button.clicked.connect(
+                lambda checked=False, target=tab_index:
+                self.open_tab(target)
+            )
+
+            row = index // 2
+            column = index % 2
+            action_grid.addWidget(button, row, column)
+
+        actions_panel.content_layout.addLayout(action_grid)
+        actions_panel.content_layout.addStretch()
+
+        right_column = QVBoxLayout()
+        right_column.setSpacing(12)
+        right_column.addWidget(status_panel)
+        right_column.addWidget(actions_panel)
+
+        body = QHBoxLayout()
+        body.setSpacing(16)
+        body.addWidget(identity, 3)
+        body.addLayout(right_column, 2)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.addLayout(body)
+
+    @staticmethod
+    def make_status_label(name: str, value: str) -> QWidget:
+        widget = QWidget()
+
+        name_label = QLabel(name)
+        name_label.setObjectName("statusName")
+
+        value_label = QLabel(value)
+        value_label.setObjectName("statusValue")
+
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        layout.addWidget(name_label)
+        layout.addWidget(value_label)
+
+        return widget
+
+
+class ActiveEventsPage(QWidget):
+    collection_completed = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+
+        self.all_articles = []
+        self.collection_thread = None
+
+        heading = QLabel("Active Events")
+        heading.setObjectName("pageTitle")
+
+        search = QLineEdit()
+        search.setPlaceholderText(
+            "Search headline, source, region, or classification"
+        )
+
+        region_filter = QComboBox()
+        region_filter.addItems(
+            [
+                "All regions",
+                "Global",
+                "United States",
+                "Europe",
+                "Middle East",
+                "Asia-Pacific",
+            ]
+        )
+
+        severity_filter = QComboBox()
+        severity_filter.addItems(
+            [
+                "All priorities",
+                "Critical",
+                "High",
+                "Elevated",
+                "Guarded",
+                "Low",
+            ]
+        )
+
+        self.refresh_button = QPushButton("Refresh")
+        self.refresh_button.setObjectName("primaryButton")
+        self.refresh_button.clicked.connect(self.refresh_articles)
+
+        controls = QHBoxLayout()
+        controls.addWidget(search, 1)
+        controls.addWidget(region_filter)
+        controls.addWidget(severity_filter)
+        controls.addWidget(self.refresh_button)
+
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(
+            [
+                "Priority",
+                "Headline",
+                "Source",
+                "Region",
+                "Published",
+                "Score",
+            ]
+        )
+        self.table.setObjectName("dataTable")
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+
+        self.empty = QLabel(
+            "No reports collected.\n"
+            "Connect intelligence sources from the Sources tab."
+        )
+        self.empty.setObjectName("emptyState")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addLayout(controls)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.empty)
+
+
+
+    def refresh_articles(self):
+        if (
+            self.collection_thread is not None
+            and self.collection_thread.isRunning()
+        ):
+            return
+
+        self.refresh_button.setEnabled(False)
+        self.refresh_button.setText("Refreshing...")
+        self.empty.setText("Collecting public-source reports...")
+        self.empty.show()
+
+        self.collection_thread = RSSCollectionThread(self)
+
+        self.collection_thread.collection_finished.connect(
+            self.handle_collection_result
+        )
+        self.collection_thread.collection_failed.connect(
+            self.handle_collection_failure
+        )
+        self.collection_thread.finished.connect(
+            self.collection_thread.deleteLater
+        )
+
+        self.collection_thread.start()
+
+    def handle_collection_result(self, result):
+        self.refresh_button.setEnabled(True)
+        self.refresh_button.setText("Refresh")
+
+        self.all_articles = result.articles
+        self.populate_table(self.all_articles)
+
+        article_count = len(result.articles)
+        failure_count = len(result.failures)
+
+        if article_count == 0:
+            self.empty.setText(
+                "No reports were collected.\n"
+                f"Sources attempted: {result.sources_attempted}\n"
+                f"Source failures: {failure_count}"
+            )
+        else:
+            self.empty.setText(
+                f"Loaded {article_count} reports from "
+                f"{result.sources_succeeded} of "
+                f"{result.sources_attempted} sources. "
+                f"Failures: {failure_count}"
+            )
+
+        self.empty.show()
+        self.collection_completed.emit(result)
+        self.collection_thread = None
+
+    def handle_collection_failure(self, message):
+        self.refresh_button.setEnabled(True)
+        self.refresh_button.setText("Refresh")
+
+        self.empty.setText(
+            "Collection failed:\n" + str(message)
+        )
+        self.empty.show()
+
+        self.collection_thread = None
+
+    def populate_table(self, articles):
+        self.table.setRowCount(len(articles))
+
+        for row, article in enumerate(articles):
+            priority = (
+                str(article.priority_score)
+                if article.priority_score > 0
+                else "Unscored"
+            )
+
+            values = [
+                priority,
+                article.title,
+                article.source,
+                article.region,
+                article.published_at,
+                str(article.priority_score),
+            ]
+
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(str(value))
+                item.setToolTip(
+                    article.summary or article.title
+                )
+                item.setData(
+                    Qt.ItemDataRole.UserRole,
+                    article.url,
+                )
+
+                self.table.setItem(
+                    row,
+                    column,
+                    item,
+                )
+
+        self.table.resizeColumnsToContents()
+
+class GlobalSignalsPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        heading = QLabel("Global Signals")
+        heading.setObjectName("pageTitle")
+
+        description = QLabel(
+            "News-derived attention levels. Signals indicate reporting "
+            "volume and configured matches, not independently verified risk."
+        )
+        description.setObjectName("pageDescription")
+        description.setWordWrap(True)
+
+        signal_grid = QGridLayout()
+        signal_grid.setSpacing(10)
+
+        signals = [
+            ("Ukraine", "No signal", "0 matching reports"),
+            ("Taiwan", "No signal", "0 matching reports"),
+            ("Middle East", "No signal", "0 matching reports"),
+            ("Cyber", "No signal", "0 matching reports"),
+            ("Infrastructure", "No signal", "0 matching reports"),
+            ("Public Safety", "No signal", "0 matching reports"),
+        ]
+
+        for index, signal in enumerate(signals):
+            panel = self.create_signal_panel(*signal)
+            signal_grid.addWidget(panel, index // 3, index % 3)
+
+        explanation = SectionPanel("Signal Method")
+
+        explanation_text = QLabel(
+            "Future signal calculations will use article priority, "
+            "publication age, watchlist matches, source metadata, and "
+            "corroborating reports. Every score will remain explainable."
+        )
+        explanation_text.setWordWrap(True)
+        explanation_text.setObjectName("bodyText")
+
+        explanation.content_layout.addWidget(explanation_text)
+        explanation.content_layout.addStretch()
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(description)
+        layout.addLayout(signal_grid)
+        layout.addWidget(explanation, 1)
+
+    @staticmethod
+    def create_signal_panel(
+        region: str,
+        level: str,
+        detail: str,
+    ) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("signalPanel")
+
+        region_label = QLabel(region)
+        region_label.setObjectName("signalRegion")
+
+        level_label = QLabel(level)
+        level_label.setObjectName("signalLevel")
+
+        detail_label = QLabel(detail)
+        detail_label.setObjectName("signalDetail")
+
+        layout = QVBoxLayout(panel)
+        layout.addWidget(region_label)
+        layout.addWidget(level_label)
+        layout.addWidget(detail_label)
+        layout.addStretch()
+
+        return panel
+
+
+class OperationsMapPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        heading = QLabel("Operations Map")
+        heading.setObjectName("pageTitle")
+
+        map_panel = QFrame()
+        map_panel.setObjectName("mapPanel")
+
+        map_title = QLabel("Global Operations Map")
+        map_title.setObjectName("mapTitle")
+
+        map_status = QLabel(
+            "Offline map layer not connected\n\n"
+            "Country geometry, event markers, geographic filtering, "
+            "and report-linked locations will appear here."
+        )
+        map_status.setObjectName("mapPlaceholder")
+        map_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        map_status.setWordWrap(True)
+
+        reset_button = QPushButton("Reset view")
+        reset_button.setEnabled(False)
+
+        map_layout = QVBoxLayout(map_panel)
+        map_layout.addWidget(map_title)
+        map_layout.addWidget(map_status, 1)
+        map_layout.addWidget(
+            reset_button,
+            alignment=Qt.AlignmentFlag.AlignRight,
+        )
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(map_panel, 1)
+
+
+class WatchlistsPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        heading = QLabel("Watchlists")
+        heading.setObjectName("pageTitle")
+
+        list_widget = QListWidget()
+        list_widget.addItems(
+            [
+                "Critical Infrastructure",
+                "Cybersecurity",
+                "Ukraine",
+            ]
+        )
+
+        detail = SectionPanel("Selected Watchlist")
+
+        detail_text = QLabel(
+            "Select a watchlist to review its terms, matches, history, "
+            "and alert configuration."
+        )
+        detail_text.setObjectName("bodyText")
+        detail_text.setWordWrap(True)
+
+        detail.content_layout.addWidget(detail_text)
+        detail.content_layout.addStretch()
+
+        add_button = QPushButton("Add watchlist")
+        edit_button = QPushButton("Edit")
+        delete_button = QPushButton("Delete")
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(add_button)
+        buttons.addWidget(edit_button)
+        buttons.addWidget(delete_button)
+        buttons.addStretch()
+
+        body = QHBoxLayout()
+        body.setSpacing(12)
+        body.addWidget(list_widget, 2)
+        body.addWidget(detail, 3)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addLayout(buttons)
+        layout.addLayout(body, 1)
+
+
+class SystemStatusPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        heading = QLabel("System Status")
+        heading.setObjectName("pageTitle")
+
+        status_table = QTableWidget(6, 3)
+        status_table.setHorizontalHeaderLabels(
+            ["Component", "State", "Details"]
+        )
+
+        rows = [
+            ("Application core", "Online", "The Network is running"),
+            ("Source registry", "Ready", "Configuration available"),
+            ("RSS collection", "Idle", "No refresh running"),
+            ("Article archive", "Ready", "Local mode"),
+            ("Operations map", "Pending", "Map layer not connected"),
+            ("OSINT workbench", "Pending", "No adapters loaded"),
+        ]
+
+        for row_index, row in enumerate(rows):
+            for column_index, value in enumerate(row):
+                status_table.setItem(
+                    row_index,
+                    column_index,
+                    QTableWidgetItem(value),
+                )
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(status_table, 1)
+
+
+
+class NetworkChatPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        self.connected = False
+        self.irc_thread = None
+
+        heading = QLabel("Network Chat")
+        heading.setObjectName("pageTitle")
+
+        description = QLabel(
+            "Shared IRC workspace for authorized users of The Network."
+        )
+        description.setObjectName("pageDescription")
+
+        self.connection_status = QLabel("Disconnected")
+        self.connection_status.setObjectName("chatDisconnected")
+
+        self.server_input = QLineEdit()
+        self.server_input.setPlaceholderText("IRC server")
+        self.server_input.setText("irc.example.net")
+
+        self.nickname_input = QLineEdit()
+        self.nickname_input.setPlaceholderText("Nickname")
+        self.nickname_input.setText("ghost0mod3")
+
+        self.channel_input = QLineEdit()
+        self.channel_input.setPlaceholderText("Channel")
+        self.channel_input.setText("#the-network")
+
+        self.connect_button = QPushButton("Connect")
+        self.connect_button.setObjectName("primaryButton")
+        self.connect_button.clicked.connect(
+            self.toggle_connection
+        )
+
+        connection_controls = QHBoxLayout()
+        connection_controls.setSpacing(8)
+        connection_controls.addWidget(self.connection_status)
+        connection_controls.addWidget(self.server_input, 2)
+        connection_controls.addWidget(self.nickname_input, 1)
+        connection_controls.addWidget(self.channel_input, 1)
+        connection_controls.addWidget(self.connect_button)
+
+        channels_panel = SectionPanel("Channels")
+
+        self.channel_list = QListWidget()
+        self.channel_list.addItem("#the-network")
+        self.channel_list.setCurrentRow(0)
+
+        channels_panel.content_layout.addWidget(
+            self.channel_list,
+            1,
+        )
+
+        channel_buttons = QHBoxLayout()
+
+        add_channel_button = QPushButton("Join")
+        add_channel_button.setEnabled(False)
+
+        leave_channel_button = QPushButton("Leave")
+        leave_channel_button.setEnabled(False)
+
+        channel_buttons.addWidget(add_channel_button)
+        channel_buttons.addWidget(leave_channel_button)
+
+        channels_panel.content_layout.addLayout(
+            channel_buttons
+        )
+
+        conversation_panel = SectionPanel("#the-network")
+
+        self.chat_history = QTextBrowser()
+        self.chat_history.setObjectName("chatHistory")
+        self.chat_history.setOpenExternalLinks(False)
+        self.chat_history.setHtml(
+            """
+            <div style="color:#9A7E86;">
+                <p>
+                    <span style="color:#D7B282;">
+                        System:
+                    </span>
+                    Network Chat is installed but disconnected.
+                </p>
+                <p>
+                    Configure a shared IRC server before connecting.
+                </p>
+            </div>
+            """
+        )
+
+        conversation_panel.content_layout.addWidget(
+            self.chat_history,
+            1,
+        )
+
+        users_panel = SectionPanel("Users")
+
+        self.user_list = QListWidget()
+        self.user_list.addItem("Not connected")
+        self.user_list.setEnabled(False)
+
+        users_panel.content_layout.addWidget(
+            self.user_list,
+            1,
+        )
+
+        chat_columns = QHBoxLayout()
+        chat_columns.setSpacing(10)
+        chat_columns.addWidget(channels_panel, 1)
+        chat_columns.addWidget(conversation_panel, 4)
+        chat_columns.addWidget(users_panel, 1)
+
+        self.message_input = QLineEdit()
+        self.message_input.setPlaceholderText(
+            "Connect to send a message..."
+        )
+        self.message_input.setEnabled(False)
+        self.message_input.returnPressed.connect(
+            self.send_message
+        )
+
+        self.send_button = QPushButton("Send")
+        self.send_button.setEnabled(False)
+        self.send_button.clicked.connect(
+            self.send_message
+        )
+
+        message_row = QHBoxLayout()
+        message_row.setSpacing(8)
+        message_row.addWidget(self.message_input, 1)
+        message_row.addWidget(self.send_button)
+
+        security_note = QLabel(
+            "IRC messages are visible to the configured server. "
+            "Do not share passwords, API keys, private evidence, "
+            "or sensitive investigation data."
+        )
+        security_note.setObjectName("chatSecurityNote")
+        security_note.setWordWrap(True)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(description)
+        layout.addLayout(connection_controls)
+        layout.addLayout(chat_columns, 1)
+        layout.addLayout(message_row)
+        layout.addWidget(security_note)
+
+    def toggle_connection(self):
+        if self.connected or (
+            self.irc_thread is not None
+            and self.irc_thread.isRunning()
+        ):
+            self.disconnect_chat()
+        else:
+            self.connect_chat()
+
+    def connect_chat(self):
+        server = self.server_input.text().strip()
+        nickname = self.nickname_input.text().strip()
+        channel = self.channel_input.text().strip()
+
+        if not server or not nickname or not channel:
+            self.append_system_message(
+                "Server, nickname, and channel are required.",
+                error=True,
+            )
+            return
+
+        if not channel.startswith("#"):
+            self.append_system_message(
+                "Channel names must begin with #.",
+                error=True,
+            )
+            return
+
+        try:
+            base_config = load_chat_config()
+
+            config = ChatConfig(
+                server=server,
+                port=base_config.port,
+                tls=base_config.tls,
+                verify_certificate=(
+                    base_config.verify_certificate
+                ),
+                channel=channel,
+                nickname_prefix=(
+                    base_config.nickname_prefix
+                ),
+            )
+
+            self.irc_thread = IRCClientThread(
+                config=config,
+                nickname=nickname,
+                parent=self,
+            )
+
+        except Exception as error:
+            self.append_system_message(
+                str(error),
+                error=True,
+            )
+            self.irc_thread = None
+            return
+
+        self.connect_button.setText("Cancel")
+        self.connection_status.setText("Connecting...")
+        self.connection_status.setObjectName(
+            "chatConnecting"
+        )
+        self.refresh_status_style()
+
+        self.server_input.setEnabled(False)
+        self.nickname_input.setEnabled(False)
+        self.channel_input.setEnabled(False)
+
+        self.irc_thread.status_changed.connect(
+            self.handle_chat_status
+        )
+        self.irc_thread.connected.connect(
+            self.handle_chat_connected
+        )
+        self.irc_thread.disconnected.connect(
+            self.handle_chat_disconnected
+        )
+        self.irc_thread.client_error.connect(
+            self.handle_chat_error
+        )
+        self.irc_thread.message_received.connect(
+            self.handle_chat_message
+        )
+        self.irc_thread.user_list_received.connect(
+            self.handle_user_list
+        )
+        self.irc_thread.finished.connect(
+            self.handle_chat_thread_finished
+        )
+
+        self.append_system_message(
+            f"Connecting securely to {server}..."
+        )
+
+        self.irc_thread.start()
+
+    def disconnect_chat(self):
+        if self.irc_thread is None:
+            self.reset_chat_controls()
+            return
+
+        self.connection_status.setText(
+            "Disconnecting..."
+        )
+        self.connect_button.setEnabled(False)
+        self.message_input.setEnabled(False)
+        self.send_button.setEnabled(False)
+
+        self.irc_thread.request_disconnect()
+
+    def handle_chat_status(self, status):
+        self.connection_status.setText(status)
+
+    def handle_chat_connected(self):
+        self.connected = True
+
+        self.connection_status.setText("Connected")
+        self.connection_status.setObjectName(
+            "chatConnected"
+        )
+        self.refresh_status_style()
+
+        self.connect_button.setText("Disconnect")
+        self.connect_button.setEnabled(True)
+
+        self.message_input.setEnabled(True)
+        self.message_input.setPlaceholderText(
+            "Message the channel..."
+        )
+        self.send_button.setEnabled(True)
+
+        self.user_list.clear()
+        self.user_list.setEnabled(True)
+
+        channel = self.channel_input.text().strip()
+        self.channel_list.clear()
+        self.channel_list.addItem(channel)
+        self.channel_list.setCurrentRow(0)
+
+        self.append_system_message(
+            f"Connected to {channel}."
+        )
+
+        self.message_input.setFocus()
+
+    def handle_chat_disconnected(self, reason):
+        if reason and reason not in (
+            "Disconnected",
+            "Client disconnected",
+        ):
+            self.append_system_message(
+                reason,
+                error=True,
+            )
+        else:
+            self.append_system_message(
+                "Disconnected from chat."
+            )
+
+        self.reset_chat_controls()
+
+    def handle_chat_error(self, message):
+        self.append_system_message(
+            message,
+            error=True,
+        )
+
+    def handle_chat_message(
+        self,
+        channel,
+        nickname,
+        message,
+    ):
+        safe_channel = escape(str(channel))
+        safe_nickname = escape(str(nickname))
+        safe_message = escape(str(message))
+
+        if nickname == "System":
+            color = "#9A7E86"
+        else:
+            color = "#D7B282"
+
+        self.chat_history.append(
+            f'<p style="margin:3px 0;">'
+            f'<span style="color:{color};">'
+            f'{safe_nickname}'
+            f'</span>'
+            f'<span style="color:#80515B;">'
+            f' [{safe_channel}]'
+            f'</span>'
+            f'<span style="color:#F1D7AD;">'
+            f': {safe_message}'
+            f'</span>'
+            f'</p>'
+        )
+
+    def handle_user_list(self, users):
+        current_users = {
+            self.user_list.item(index).text()
+            for index in range(
+                self.user_list.count()
+            )
+        }
+
+        for user in users:
+            if user not in current_users:
+                self.user_list.addItem(user)
+
+    def handle_chat_thread_finished(self):
+        if self.irc_thread is not None:
+            self.irc_thread.deleteLater()
+
+        self.irc_thread = None
+
+    def send_message(self):
+        if (
+            not self.connected
+            or self.irc_thread is None
+        ):
+            return
+
+        message = self.message_input.text().strip()
+
+        if not message:
+            return
+
+        nickname = self.nickname_input.text().strip()
+        channel = self.channel_input.text().strip()
+
+        self.irc_thread.send_channel_message(message)
+        self.message_input.clear()
+
+        self.handle_chat_message(
+            channel,
+            nickname,
+            message,
+        )
+
+    def append_system_message(
+        self,
+        message,
+        error=False,
+    ):
+        safe_message = escape(str(message))
+
+        color = "#DC143C" if error else "#D7B282"
+
+        self.chat_history.append(
+            f'<p style="margin:3px 0;">'
+            f'<span style="color:{color};">'
+            f'System:'
+            f'</span>'
+            f'<span style="color:#9A7E86;">'
+            f' {safe_message}'
+            f'</span>'
+            f'</p>'
+        )
+
+    def reset_chat_controls(self):
+        self.connected = False
+
+        self.connection_status.setText("Disconnected")
+        self.connection_status.setObjectName(
+            "chatDisconnected"
+        )
+        self.refresh_status_style()
+
+        self.connect_button.setText("Connect")
+        self.connect_button.setEnabled(True)
+
+        self.server_input.setEnabled(True)
+        self.nickname_input.setEnabled(True)
+        self.channel_input.setEnabled(True)
+
+        self.message_input.clear()
+        self.message_input.setEnabled(False)
+        self.message_input.setPlaceholderText(
+            "Connect to send a message..."
+        )
+        self.send_button.setEnabled(False)
+
+        self.user_list.clear()
+        self.user_list.addItem("Not connected")
+        self.user_list.setEnabled(False)
+
+    def refresh_status_style(self):
+        self.connection_status.style().unpolish(
+            self.connection_status
+        )
+        self.connection_status.style().polish(
+            self.connection_status
+        )
+        self.connection_status.update()
+
+
+class PlaceholderPage(QWidget):
+    def __init__(self, title: str, description: str):
+        super().__init__()
+
+        heading = QLabel(title)
+        heading.setObjectName("pageTitle")
+
+        description_label = QLabel(description)
+        description_label.setObjectName("pageDescription")
+        description_label.setWordWrap(True)
+
+        panel = SectionPanel("Module Status")
+
+        state = QLabel("Ready for development")
+        state.setObjectName("emptyState")
+        state.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        panel.content_layout.addWidget(state, 1)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(description_label)
+        layout.addWidget(panel, 1)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+
+        self.setWindowTitle("The Network")
+        self.setWindowIcon(QIcon(str(LOGO_PATH)))
+        self.resize(1600, 950)
+        self.setMinimumSize(1100, 720)
+
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("mainTabs")
+        self.tabs.setDocumentMode(True)
+        self.tabs.setMovable(False)
+
+        self.tabs.addTab(
+            DashboardPage(self.tabs.setCurrentIndex),
+            "Dashboard",
+        )
+        self.tabs.addTab(ActiveEventsPage(), "Active Events")
+        self.tabs.addTab(GlobalSignalsPage(), "Global Signals")
+        self.tabs.addTab(OperationsMapPage(), "Operations Map")
+        self.tabs.addTab(WatchlistsPage(), "Watchlists")
+        self.tabs.addTab(SystemStatusPage(), "System Status")
+        self.tabs.addTab(
+            NetworkChatPage(),
+            "Network Chat",
+        )
+        self.tabs.addTab(
+            PlaceholderPage(
+                "Archive",
+                "Search, review, bookmark, and annotate saved reports.",
+            ),
+            "Archive",
+        )
+        self.tabs.addTab(
+            PlaceholderPage(
+                "OSINT Workbench",
+                "Authorized public-source research and evidence review.",
+            ),
+            "OSINT",
+        )
+        self.tabs.addTab(
+            PlaceholderPage(
+                "Sources",
+                "Configure feeds, source metadata, and collection health.",
+            ),
+            "Sources",
+        )
+        self.tabs.addTab(
+            PlaceholderPage(
+                "Settings",
+                "Application behavior, appearance, paths, and permissions.",
+            ),
+            "Settings",
+        )
+
+        header = self.build_header()
+
+        central = QWidget()
+        central_layout = QVBoxLayout(central)
+        central_layout.setContentsMargins(0, 0, 0, 0)
+        central_layout.setSpacing(0)
+        central_layout.addWidget(header)
+        central_layout.addWidget(self.tabs, 1)
+
+        self.setCentralWidget(central)
+
+        status_bar = QStatusBar()
+        status_bar.showMessage(
+            "NETWORK ONLINE  |  LOCAL MODE  |  SOURCES IDLE"
+        )
+        self.setStatusBar(status_bar)
+
+        self.clock_label = QLabel()
+        self.clock_label.setObjectName("clockLabel")
+        status_bar.addPermanentWidget(self.clock_label)
+
+        self.clock_timer = QTimer(self)
+        self.clock_timer.timeout.connect(self.update_clock)
+        self.clock_timer.start(1000)
+        self.update_clock()
+
+        self.apply_theme()
+
+    def build_header(self) -> QFrame:
+        header = QFrame()
+        header.setObjectName("appHeader")
+
+        mark = QLabel("◆")
+        mark.setObjectName("headerMark")
+
+        title = QLabel("THE NETWORK")
+        title.setObjectName("headerTitle")
+
+        subtitle = QLabel("Global Intelligence System")
+        subtitle.setObjectName("headerSubtitle")
+
+        title_layout = QVBoxLayout()
+        title_layout.setContentsMargins(0, 0, 0, 0)
+        title_layout.setSpacing(0)
+        title_layout.addWidget(title)
+        title_layout.addWidget(subtitle)
+
+        dashboard_button = QPushButton("Dashboard")
+        dashboard_button.setObjectName("headerButton")
+        dashboard_button.clicked.connect(
+            lambda: self.tabs.setCurrentIndex(0)
+        )
+
+        layout = QHBoxLayout(header)
+        layout.setContentsMargins(16, 8, 16, 8)
+        layout.setSpacing(10)
+        layout.addWidget(mark)
+        layout.addLayout(title_layout)
+        layout.addStretch()
+        layout.addWidget(dashboard_button)
+
+        return header
+
+    def update_clock(self):
+        from datetime import datetime, timezone
+
+        current = datetime.now(timezone.utc)
+        self.clock_label.setText(
+            current.strftime("%Y-%m-%d  %H:%M:%S UTC")
+        )
+
+    def apply_theme(self):
+        self.setStyleSheet("""
+            QWidget {
+                background-color: #030000;
+                color: #F1D7AD;
+                font-family: "Segoe UI";
+                font-size: 13px;
+            }
+
+            QFrame#appHeader {
+                background-color: #050102;
+                border-bottom: 1px solid #351018;
+            }
+
+            QLabel#headerMark {
+                color: #DC143C;
+                font-size: 17px;
+            }
+
+            QLabel#headerTitle {
+                color: #D7B282;
+                font-size: 20px;
+                font-weight: 700;
+            }
+
+            QLabel#headerSubtitle {
+                color: #9A7E86;
+                font-size: 10px;
+            }
+
+            QPushButton#headerButton {
+                color: #D7B282;
+                background-color: transparent;
+                border: 1px solid #351018;
+                padding: 6px 12px;
+            }
+
+            QPushButton#headerButton:hover {
+                color: #F1D7AD;
+                border-color: #80515B;
+            }
+
+            QTabWidget#mainTabs::pane {
+                border: none;
+                border-top: 1px solid #1D090D;
+                background-color: #030000;
+            }
+
+            QTabBar::tab {
+                color: #9A7E86;
+                background-color: #080304;
+                border: none;
+                border-right: 1px solid #1D090D;
+                padding: 10px 15px;
+                min-width: 90px;
+            }
+
+            QTabBar::tab:hover {
+                color: #D7B282;
+                background-color: #100507;
+            }
+
+            QTabBar::tab:selected {
+                color: #F1D7AD;
+                background-color: #0B0506;
+                border-bottom: 2px solid #DC143C;
+            }
+
+            QLabel#pageTitle {
+                color: #D7B282;
+                font-size: 22px;
+                font-weight: 650;
+            }
+
+            QLabel#pageDescription,
+            QLabel#bodyText {
+                color: #9A7E86;
+            }
+
+            QFrame#sectionPanel,
+            QFrame#signalPanel,
+            QFrame#mapPanel,
+            QFrame#identityPanel {
+                background-color: #0B0506;
+                border: 1px solid #2B1015;
+            }
+
+            QLabel#sectionTitle {
+                color: #D7B282;
+                background-color: #060203;
+                border-bottom: 1px solid #1D090D;
+                font-size: 12px;
+                font-weight: 650;
+                padding: 8px 12px;
+            }
+
+            QLabel#dashboardLogo {
+                background-color: #030000;
+                border: none;
+                padding: 8px;
+            }
+
+            QLabel#dashboardTitle {
+                color: #D7B282;
+                font-size: 27px;
+                font-weight: 700;
+            }
+
+            QLabel#dashboardSubtitle {
+                color: #9A7E86;
+                font-size: 12px;
+                padding-bottom: 10px;
+            }
+
+            QLabel#statusName {
+                color: #9A7E86;
+                font-size: 11px;
+            }
+
+            QLabel#statusValue {
+                color: #F1D7AD;
+                font-size: 14px;
+                font-weight: 600;
+            }
+
+            QLabel#signalRegion {
+                color: #D7B282;
+                font-size: 14px;
+                font-weight: 650;
+            }
+
+            QLabel#signalLevel {
+                color: #F1D7AD;
+                font-size: 18px;
+            }
+
+            QLabel#signalDetail {
+                color: #9A7E86;
+                font-size: 11px;
+            }
+
+            QLabel#mapTitle {
+                color: #D7B282;
+                font-weight: 650;
+            }
+
+            QLabel#mapPlaceholder,
+            QLabel#emptyState {
+                color: #80515B;
+            }
+
+            QPushButton {
+                color: #D7B282;
+                background-color: #080304;
+                border: 1px solid #351018;
+                padding: 7px 12px;
+            }
+
+            QPushButton:hover {
+                color: #F1D7AD;
+                background-color: #100507;
+                border-color: #80515B;
+            }
+
+            QPushButton:pressed {
+                background-color: #21070D;
+            }
+
+            QPushButton:disabled {
+                color: #4F353A;
+                border-color: #1D090D;
+            }
+
+            QPushButton#workspaceButton {
+                min-height: 34px;
+                text-align: left;
+            }
+
+            QPushButton#primaryButton {
+                color: #F1D7AD;
+                border-color: #720018;
+            }
+
+            QLineEdit,
+            QComboBox,
+            QListWidget {
+                color: #F1D7AD;
+                background-color: #080304;
+                border: 1px solid #2B1015;
+                padding: 7px;
+                selection-background-color: #720018;
+            }
+
+            QLineEdit:focus,
+            QComboBox:focus,
+            QListWidget:focus {
+                border-color: #80515B;
+            }
+
+            QTableWidget {
+                color: #F1D7AD;
+                background-color: #080304;
+                alternate-background-color: #0B0506;
+                border: 1px solid #2B1015;
+                gridline-color: #1D090D;
+                selection-background-color: #56000F;
+            }
+
+            QHeaderView::section {
+                color: #D7B282;
+                background-color: #060203;
+                border: none;
+                border-right: 1px solid #1D090D;
+                border-bottom: 1px solid #2B1015;
+                padding: 7px;
+            }
+
+            QTextBrowser#chatHistory {
+                color: #F1D7AD;
+                background-color: #050102;
+                border: 1px solid #1D090D;
+                padding: 8px;
+                selection-background-color: #720018;
+            }
+
+            QLabel#chatDisconnected {
+                color: #A66A76;
+                background-color: #080304;
+                border: 1px solid #351018;
+                padding: 7px 10px;
+                min-width: 90px;
+            }
+
+
+            QLabel#chatConnected {
+                color: #F1D7AD;
+                background-color: #120407;
+                border: 1px solid #720018;
+                padding: 7px 10px;
+                min-width: 90px;
+            }
+
+            QLabel#chatConnecting {
+                color: #D7B282;
+                background-color: #080304;
+                border: 1px solid #80515B;
+                padding: 7px 10px;
+                min-width: 90px;
+            }
+            QLabel#chatSecurityNote {
+                color: #80515B;
+                font-size: 11px;
+                padding: 4px 2px;
+            }
+
+            QStatusBar {
+                color: #9A7E86;
+                background-color: #050102;
+                border-top: 1px solid #2B1015;
+            }
+
+            QLabel#clockLabel {
+                color: #D7B282;
+                padding-right: 8px;
+            }
+        """)
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName("The Network")
+    app.setOrganizationName("The Network")
+    app.setStyle("Fusion")
+
+    window = MainWindow()
+    window.show()
+
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+
+
+
