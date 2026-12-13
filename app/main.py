@@ -1,8 +1,10 @@
 ﻿import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
+from app.services.rss_worker import RSSCollectionThread
+
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -168,8 +170,13 @@ class DashboardPage(QWidget):
 
 
 class ActiveEventsPage(QWidget):
+    collection_completed = Signal(object)
+
     def __init__(self):
         super().__init__()
+
+        self.all_articles = []
+        self.collection_thread = None
 
         heading = QLabel("Active Events")
         heading.setObjectName("pageTitle")
@@ -203,17 +210,18 @@ class ActiveEventsPage(QWidget):
             ]
         )
 
-        refresh_button = QPushButton("Refresh")
-        refresh_button.setObjectName("primaryButton")
+        self.refresh_button = QPushButton("Refresh")
+        self.refresh_button.setObjectName("primaryButton")
+        self.refresh_button.clicked.connect(self.refresh_articles)
 
         controls = QHBoxLayout()
         controls.addWidget(search, 1)
         controls.addWidget(region_filter)
         controls.addWidget(severity_filter)
-        controls.addWidget(refresh_button)
+        controls.addWidget(self.refresh_button)
 
-        table = QTableWidget(0, 6)
-        table.setHorizontalHeaderLabels(
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(
             [
                 "Priority",
                 "Headline",
@@ -223,23 +231,129 @@ class ActiveEventsPage(QWidget):
                 "Score",
             ]
         )
-        table.setObjectName("dataTable")
+        self.table.setObjectName("dataTable")
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
 
-        empty = QLabel(
+        self.empty = QLabel(
             "No reports collected.\n"
             "Connect intelligence sources from the Sources tab."
         )
-        empty.setObjectName("emptyState")
-        empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setObjectName("emptyState")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 22)
         layout.setSpacing(12)
         layout.addWidget(heading)
         layout.addLayout(controls)
-        layout.addWidget(table, 1)
-        layout.addWidget(empty)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.empty)
 
+
+
+    def refresh_articles(self):
+        if (
+            self.collection_thread is not None
+            and self.collection_thread.isRunning()
+        ):
+            return
+
+        self.refresh_button.setEnabled(False)
+        self.refresh_button.setText("Refreshing...")
+        self.empty.setText("Collecting public-source reports...")
+        self.empty.show()
+
+        self.collection_thread = RSSCollectionThread(self)
+
+        self.collection_thread.collection_finished.connect(
+            self.handle_collection_result
+        )
+        self.collection_thread.collection_failed.connect(
+            self.handle_collection_failure
+        )
+        self.collection_thread.finished.connect(
+            self.collection_thread.deleteLater
+        )
+
+        self.collection_thread.start()
+
+    def handle_collection_result(self, result):
+        self.refresh_button.setEnabled(True)
+        self.refresh_button.setText("Refresh")
+
+        self.all_articles = result.articles
+        self.populate_table(self.all_articles)
+
+        article_count = len(result.articles)
+        failure_count = len(result.failures)
+
+        if article_count == 0:
+            self.empty.setText(
+                "No reports were collected.\n"
+                f"Sources attempted: {result.sources_attempted}\n"
+                f"Source failures: {failure_count}"
+            )
+        else:
+            self.empty.setText(
+                f"Loaded {article_count} reports from "
+                f"{result.sources_succeeded} of "
+                f"{result.sources_attempted} sources. "
+                f"Failures: {failure_count}"
+            )
+
+        self.empty.show()
+        self.collection_completed.emit(result)
+        self.collection_thread = None
+
+    def handle_collection_failure(self, message):
+        self.refresh_button.setEnabled(True)
+        self.refresh_button.setText("Refresh")
+
+        self.empty.setText(
+            "Collection failed:\n" + str(message)
+        )
+        self.empty.show()
+
+        self.collection_thread = None
+
+    def populate_table(self, articles):
+        self.table.setRowCount(len(articles))
+
+        for row, article in enumerate(articles):
+            priority = (
+                str(article.priority_score)
+                if article.priority_score > 0
+                else "Unscored"
+            )
+
+            values = [
+                priority,
+                article.title,
+                article.source,
+                article.region,
+                article.published_at,
+                str(article.priority_score),
+            ]
+
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(str(value))
+                item.setToolTip(
+                    article.summary or article.title
+                )
+                item.setData(
+                    Qt.ItemDataRole.UserRole,
+                    article.url,
+                )
+
+                self.table.setItem(
+                    row,
+                    column,
+                    item,
+                )
+
+        self.table.resizeColumnsToContents()
 
 class GlobalSignalsPage(QWidget):
     def __init__(self):
@@ -840,3 +954,5 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+

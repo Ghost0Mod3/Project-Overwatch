@@ -1,0 +1,842 @@
+﻿import sys
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QMainWindow,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QStatusBar,
+    QTabWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+APP_ROOT = Path(__file__).resolve().parent.parent
+LOGO_PATH = APP_ROOT / "resources" / "network_logo.png"
+
+
+class SectionPanel(QFrame):
+    def __init__(self, title: str):
+        super().__init__()
+
+        self.setObjectName("sectionPanel")
+
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName("sectionTitle")
+
+        self.content_layout = QVBoxLayout()
+        self.content_layout.setContentsMargins(14, 10, 14, 14)
+        self.content_layout.setSpacing(8)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.title_label)
+        layout.addLayout(self.content_layout, 1)
+
+
+class DashboardPage(QWidget):
+    def __init__(self, open_tab):
+        super().__init__()
+
+        self.open_tab = open_tab
+
+        logo = QLabel()
+        logo.setObjectName("dashboardLogo")
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        pixmap = QPixmap(str(LOGO_PATH))
+
+        if not pixmap.isNull():
+            logo.setPixmap(
+                pixmap.scaled(
+                    420,
+                    420,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        else:
+            logo.setText("THE NETWORK")
+
+        title = QLabel("THE NETWORK")
+        title.setObjectName("dashboardTitle")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        subtitle = QLabel("Global Intelligence System")
+        subtitle.setObjectName("dashboardSubtitle")
+        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        identity_layout = QVBoxLayout()
+        identity_layout.setSpacing(5)
+        identity_layout.addWidget(logo)
+        identity_layout.addWidget(title)
+        identity_layout.addWidget(subtitle)
+
+        identity = QFrame()
+        identity.setObjectName("identityPanel")
+        identity.setLayout(identity_layout)
+
+        status_panel = SectionPanel("Network Status")
+
+        status_grid = QGridLayout()
+        status_grid.setHorizontalSpacing(30)
+        status_grid.setVerticalSpacing(12)
+
+        status_grid.addWidget(self.make_status_label("Core", "Online"), 0, 0)
+        status_grid.addWidget(self.make_status_label("Mode", "Local"), 0, 1)
+        status_grid.addWidget(self.make_status_label("Sources", "Not connected"), 1, 0)
+        status_grid.addWidget(self.make_status_label("Archive", "Ready"), 1, 1)
+
+        status_panel.content_layout.addLayout(status_grid)
+        status_panel.content_layout.addStretch()
+
+        actions_panel = SectionPanel("Open Workspace")
+
+        actions = [
+            ("Active Events", 1),
+            ("Global Signals", 2),
+            ("Operations Map", 3),
+            ("Watchlists", 4),
+            ("Archive", 6),
+            ("OSINT", 7),
+        ]
+
+        action_grid = QGridLayout()
+        action_grid.setSpacing(8)
+
+        for index, (text, tab_index) in enumerate(actions):
+            button = QPushButton(text)
+            button.setObjectName("workspaceButton")
+            button.clicked.connect(
+                lambda checked=False, target=tab_index:
+                self.open_tab(target)
+            )
+
+            row = index // 2
+            column = index % 2
+            action_grid.addWidget(button, row, column)
+
+        actions_panel.content_layout.addLayout(action_grid)
+        actions_panel.content_layout.addStretch()
+
+        right_column = QVBoxLayout()
+        right_column.setSpacing(12)
+        right_column.addWidget(status_panel)
+        right_column.addWidget(actions_panel)
+
+        body = QHBoxLayout()
+        body.setSpacing(16)
+        body.addWidget(identity, 3)
+        body.addLayout(right_column, 2)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.addLayout(body)
+
+    @staticmethod
+    def make_status_label(name: str, value: str) -> QWidget:
+        widget = QWidget()
+
+        name_label = QLabel(name)
+        name_label.setObjectName("statusName")
+
+        value_label = QLabel(value)
+        value_label.setObjectName("statusValue")
+
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        layout.addWidget(name_label)
+        layout.addWidget(value_label)
+
+        return widget
+
+
+class ActiveEventsPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        heading = QLabel("Active Events")
+        heading.setObjectName("pageTitle")
+
+        search = QLineEdit()
+        search.setPlaceholderText(
+            "Search headline, source, region, or classification"
+        )
+
+        region_filter = QComboBox()
+        region_filter.addItems(
+            [
+                "All regions",
+                "Global",
+                "United States",
+                "Europe",
+                "Middle East",
+                "Asia-Pacific",
+            ]
+        )
+
+        severity_filter = QComboBox()
+        severity_filter.addItems(
+            [
+                "All priorities",
+                "Critical",
+                "High",
+                "Elevated",
+                "Guarded",
+                "Low",
+            ]
+        )
+
+        refresh_button = QPushButton("Refresh")
+        refresh_button.setObjectName("primaryButton")
+
+        controls = QHBoxLayout()
+        controls.addWidget(search, 1)
+        controls.addWidget(region_filter)
+        controls.addWidget(severity_filter)
+        controls.addWidget(refresh_button)
+
+        table = QTableWidget(0, 6)
+        table.setHorizontalHeaderLabels(
+            [
+                "Priority",
+                "Headline",
+                "Source",
+                "Region",
+                "Published",
+                "Score",
+            ]
+        )
+        table.setObjectName("dataTable")
+
+        empty = QLabel(
+            "No reports collected.\n"
+            "Connect intelligence sources from the Sources tab."
+        )
+        empty.setObjectName("emptyState")
+        empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addLayout(controls)
+        layout.addWidget(table, 1)
+        layout.addWidget(empty)
+
+
+class GlobalSignalsPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        heading = QLabel("Global Signals")
+        heading.setObjectName("pageTitle")
+
+        description = QLabel(
+            "News-derived attention levels. Signals indicate reporting "
+            "volume and configured matches, not independently verified risk."
+        )
+        description.setObjectName("pageDescription")
+        description.setWordWrap(True)
+
+        signal_grid = QGridLayout()
+        signal_grid.setSpacing(10)
+
+        signals = [
+            ("Ukraine", "No signal", "0 matching reports"),
+            ("Taiwan", "No signal", "0 matching reports"),
+            ("Middle East", "No signal", "0 matching reports"),
+            ("Cyber", "No signal", "0 matching reports"),
+            ("Infrastructure", "No signal", "0 matching reports"),
+            ("Public Safety", "No signal", "0 matching reports"),
+        ]
+
+        for index, signal in enumerate(signals):
+            panel = self.create_signal_panel(*signal)
+            signal_grid.addWidget(panel, index // 3, index % 3)
+
+        explanation = SectionPanel("Signal Method")
+
+        explanation_text = QLabel(
+            "Future signal calculations will use article priority, "
+            "publication age, watchlist matches, source metadata, and "
+            "corroborating reports. Every score will remain explainable."
+        )
+        explanation_text.setWordWrap(True)
+        explanation_text.setObjectName("bodyText")
+
+        explanation.content_layout.addWidget(explanation_text)
+        explanation.content_layout.addStretch()
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(description)
+        layout.addLayout(signal_grid)
+        layout.addWidget(explanation, 1)
+
+    @staticmethod
+    def create_signal_panel(
+        region: str,
+        level: str,
+        detail: str,
+    ) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("signalPanel")
+
+        region_label = QLabel(region)
+        region_label.setObjectName("signalRegion")
+
+        level_label = QLabel(level)
+        level_label.setObjectName("signalLevel")
+
+        detail_label = QLabel(detail)
+        detail_label.setObjectName("signalDetail")
+
+        layout = QVBoxLayout(panel)
+        layout.addWidget(region_label)
+        layout.addWidget(level_label)
+        layout.addWidget(detail_label)
+        layout.addStretch()
+
+        return panel
+
+
+class OperationsMapPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        heading = QLabel("Operations Map")
+        heading.setObjectName("pageTitle")
+
+        map_panel = QFrame()
+        map_panel.setObjectName("mapPanel")
+
+        map_title = QLabel("Global Operations Map")
+        map_title.setObjectName("mapTitle")
+
+        map_status = QLabel(
+            "Offline map layer not connected\n\n"
+            "Country geometry, event markers, geographic filtering, "
+            "and report-linked locations will appear here."
+        )
+        map_status.setObjectName("mapPlaceholder")
+        map_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        map_status.setWordWrap(True)
+
+        reset_button = QPushButton("Reset view")
+        reset_button.setEnabled(False)
+
+        map_layout = QVBoxLayout(map_panel)
+        map_layout.addWidget(map_title)
+        map_layout.addWidget(map_status, 1)
+        map_layout.addWidget(
+            reset_button,
+            alignment=Qt.AlignmentFlag.AlignRight,
+        )
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(map_panel, 1)
+
+
+class WatchlistsPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        heading = QLabel("Watchlists")
+        heading.setObjectName("pageTitle")
+
+        list_widget = QListWidget()
+        list_widget.addItems(
+            [
+                "Critical Infrastructure",
+                "Cybersecurity",
+                "Ukraine",
+            ]
+        )
+
+        detail = SectionPanel("Selected Watchlist")
+
+        detail_text = QLabel(
+            "Select a watchlist to review its terms, matches, history, "
+            "and alert configuration."
+        )
+        detail_text.setObjectName("bodyText")
+        detail_text.setWordWrap(True)
+
+        detail.content_layout.addWidget(detail_text)
+        detail.content_layout.addStretch()
+
+        add_button = QPushButton("Add watchlist")
+        edit_button = QPushButton("Edit")
+        delete_button = QPushButton("Delete")
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(add_button)
+        buttons.addWidget(edit_button)
+        buttons.addWidget(delete_button)
+        buttons.addStretch()
+
+        body = QHBoxLayout()
+        body.setSpacing(12)
+        body.addWidget(list_widget, 2)
+        body.addWidget(detail, 3)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addLayout(buttons)
+        layout.addLayout(body, 1)
+
+
+class SystemStatusPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        heading = QLabel("System Status")
+        heading.setObjectName("pageTitle")
+
+        status_table = QTableWidget(6, 3)
+        status_table.setHorizontalHeaderLabels(
+            ["Component", "State", "Details"]
+        )
+
+        rows = [
+            ("Application core", "Online", "The Network is running"),
+            ("Source registry", "Ready", "Configuration available"),
+            ("RSS collection", "Idle", "No refresh running"),
+            ("Article archive", "Ready", "Local mode"),
+            ("Operations map", "Pending", "Map layer not connected"),
+            ("OSINT workbench", "Pending", "No adapters loaded"),
+        ]
+
+        for row_index, row in enumerate(rows):
+            for column_index, value in enumerate(row):
+                status_table.setItem(
+                    row_index,
+                    column_index,
+                    QTableWidgetItem(value),
+                )
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(status_table, 1)
+
+
+class PlaceholderPage(QWidget):
+    def __init__(self, title: str, description: str):
+        super().__init__()
+
+        heading = QLabel(title)
+        heading.setObjectName("pageTitle")
+
+        description_label = QLabel(description)
+        description_label.setObjectName("pageDescription")
+        description_label.setWordWrap(True)
+
+        panel = SectionPanel("Module Status")
+
+        state = QLabel("Ready for development")
+        state.setObjectName("emptyState")
+        state.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        panel.content_layout.addWidget(state, 1)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(description_label)
+        layout.addWidget(panel, 1)
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+
+        self.setWindowTitle("The Network")
+        self.setWindowIcon(QIcon(str(LOGO_PATH)))
+        self.resize(1600, 950)
+        self.setMinimumSize(1100, 720)
+
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("mainTabs")
+        self.tabs.setDocumentMode(True)
+        self.tabs.setMovable(False)
+
+        self.tabs.addTab(
+            DashboardPage(self.tabs.setCurrentIndex),
+            "Dashboard",
+        )
+        self.tabs.addTab(ActiveEventsPage(), "Active Events")
+        self.tabs.addTab(GlobalSignalsPage(), "Global Signals")
+        self.tabs.addTab(OperationsMapPage(), "Operations Map")
+        self.tabs.addTab(WatchlistsPage(), "Watchlists")
+        self.tabs.addTab(SystemStatusPage(), "System Status")
+        self.tabs.addTab(
+            PlaceholderPage(
+                "Archive",
+                "Search, review, bookmark, and annotate saved reports.",
+            ),
+            "Archive",
+        )
+        self.tabs.addTab(
+            PlaceholderPage(
+                "OSINT Workbench",
+                "Authorized public-source research and evidence review.",
+            ),
+            "OSINT",
+        )
+        self.tabs.addTab(
+            PlaceholderPage(
+                "Sources",
+                "Configure feeds, source metadata, and collection health.",
+            ),
+            "Sources",
+        )
+        self.tabs.addTab(
+            PlaceholderPage(
+                "Settings",
+                "Application behavior, appearance, paths, and permissions.",
+            ),
+            "Settings",
+        )
+
+        header = self.build_header()
+
+        central = QWidget()
+        central_layout = QVBoxLayout(central)
+        central_layout.setContentsMargins(0, 0, 0, 0)
+        central_layout.setSpacing(0)
+        central_layout.addWidget(header)
+        central_layout.addWidget(self.tabs, 1)
+
+        self.setCentralWidget(central)
+
+        status_bar = QStatusBar()
+        status_bar.showMessage(
+            "NETWORK ONLINE  |  LOCAL MODE  |  SOURCES IDLE"
+        )
+        self.setStatusBar(status_bar)
+
+        self.clock_label = QLabel()
+        self.clock_label.setObjectName("clockLabel")
+        status_bar.addPermanentWidget(self.clock_label)
+
+        self.clock_timer = QTimer(self)
+        self.clock_timer.timeout.connect(self.update_clock)
+        self.clock_timer.start(1000)
+        self.update_clock()
+
+        self.apply_theme()
+
+    def build_header(self) -> QFrame:
+        header = QFrame()
+        header.setObjectName("appHeader")
+
+        mark = QLabel("◆")
+        mark.setObjectName("headerMark")
+
+        title = QLabel("THE NETWORK")
+        title.setObjectName("headerTitle")
+
+        subtitle = QLabel("Global Intelligence System")
+        subtitle.setObjectName("headerSubtitle")
+
+        title_layout = QVBoxLayout()
+        title_layout.setContentsMargins(0, 0, 0, 0)
+        title_layout.setSpacing(0)
+        title_layout.addWidget(title)
+        title_layout.addWidget(subtitle)
+
+        dashboard_button = QPushButton("Dashboard")
+        dashboard_button.setObjectName("headerButton")
+        dashboard_button.clicked.connect(
+            lambda: self.tabs.setCurrentIndex(0)
+        )
+
+        layout = QHBoxLayout(header)
+        layout.setContentsMargins(16, 8, 16, 8)
+        layout.setSpacing(10)
+        layout.addWidget(mark)
+        layout.addLayout(title_layout)
+        layout.addStretch()
+        layout.addWidget(dashboard_button)
+
+        return header
+
+    def update_clock(self):
+        from datetime import datetime, timezone
+
+        current = datetime.now(timezone.utc)
+        self.clock_label.setText(
+            current.strftime("%Y-%m-%d  %H:%M:%S UTC")
+        )
+
+    def apply_theme(self):
+        self.setStyleSheet("""
+            QWidget {
+                background-color: #030000;
+                color: #F1D7AD;
+                font-family: "Segoe UI";
+                font-size: 13px;
+            }
+
+            QFrame#appHeader {
+                background-color: #050102;
+                border-bottom: 1px solid #351018;
+            }
+
+            QLabel#headerMark {
+                color: #DC143C;
+                font-size: 17px;
+            }
+
+            QLabel#headerTitle {
+                color: #D7B282;
+                font-size: 20px;
+                font-weight: 700;
+            }
+
+            QLabel#headerSubtitle {
+                color: #9A7E86;
+                font-size: 10px;
+            }
+
+            QPushButton#headerButton {
+                color: #D7B282;
+                background-color: transparent;
+                border: 1px solid #351018;
+                padding: 6px 12px;
+            }
+
+            QPushButton#headerButton:hover {
+                color: #F1D7AD;
+                border-color: #80515B;
+            }
+
+            QTabWidget#mainTabs::pane {
+                border: none;
+                border-top: 1px solid #1D090D;
+                background-color: #030000;
+            }
+
+            QTabBar::tab {
+                color: #9A7E86;
+                background-color: #080304;
+                border: none;
+                border-right: 1px solid #1D090D;
+                padding: 10px 15px;
+                min-width: 90px;
+            }
+
+            QTabBar::tab:hover {
+                color: #D7B282;
+                background-color: #100507;
+            }
+
+            QTabBar::tab:selected {
+                color: #F1D7AD;
+                background-color: #0B0506;
+                border-bottom: 2px solid #DC143C;
+            }
+
+            QLabel#pageTitle {
+                color: #D7B282;
+                font-size: 22px;
+                font-weight: 650;
+            }
+
+            QLabel#pageDescription,
+            QLabel#bodyText {
+                color: #9A7E86;
+            }
+
+            QFrame#sectionPanel,
+            QFrame#signalPanel,
+            QFrame#mapPanel,
+            QFrame#identityPanel {
+                background-color: #0B0506;
+                border: 1px solid #2B1015;
+            }
+
+            QLabel#sectionTitle {
+                color: #D7B282;
+                background-color: #060203;
+                border-bottom: 1px solid #1D090D;
+                font-size: 12px;
+                font-weight: 650;
+                padding: 8px 12px;
+            }
+
+            QLabel#dashboardLogo {
+                background-color: #030000;
+                border: none;
+                padding: 8px;
+            }
+
+            QLabel#dashboardTitle {
+                color: #D7B282;
+                font-size: 27px;
+                font-weight: 700;
+            }
+
+            QLabel#dashboardSubtitle {
+                color: #9A7E86;
+                font-size: 12px;
+                padding-bottom: 10px;
+            }
+
+            QLabel#statusName {
+                color: #9A7E86;
+                font-size: 11px;
+            }
+
+            QLabel#statusValue {
+                color: #F1D7AD;
+                font-size: 14px;
+                font-weight: 600;
+            }
+
+            QLabel#signalRegion {
+                color: #D7B282;
+                font-size: 14px;
+                font-weight: 650;
+            }
+
+            QLabel#signalLevel {
+                color: #F1D7AD;
+                font-size: 18px;
+            }
+
+            QLabel#signalDetail {
+                color: #9A7E86;
+                font-size: 11px;
+            }
+
+            QLabel#mapTitle {
+                color: #D7B282;
+                font-weight: 650;
+            }
+
+            QLabel#mapPlaceholder,
+            QLabel#emptyState {
+                color: #80515B;
+            }
+
+            QPushButton {
+                color: #D7B282;
+                background-color: #080304;
+                border: 1px solid #351018;
+                padding: 7px 12px;
+            }
+
+            QPushButton:hover {
+                color: #F1D7AD;
+                background-color: #100507;
+                border-color: #80515B;
+            }
+
+            QPushButton:pressed {
+                background-color: #21070D;
+            }
+
+            QPushButton:disabled {
+                color: #4F353A;
+                border-color: #1D090D;
+            }
+
+            QPushButton#workspaceButton {
+                min-height: 34px;
+                text-align: left;
+            }
+
+            QPushButton#primaryButton {
+                color: #F1D7AD;
+                border-color: #720018;
+            }
+
+            QLineEdit,
+            QComboBox,
+            QListWidget {
+                color: #F1D7AD;
+                background-color: #080304;
+                border: 1px solid #2B1015;
+                padding: 7px;
+                selection-background-color: #720018;
+            }
+
+            QLineEdit:focus,
+            QComboBox:focus,
+            QListWidget:focus {
+                border-color: #80515B;
+            }
+
+            QTableWidget {
+                color: #F1D7AD;
+                background-color: #080304;
+                alternate-background-color: #0B0506;
+                border: 1px solid #2B1015;
+                gridline-color: #1D090D;
+                selection-background-color: #56000F;
+            }
+
+            QHeaderView::section {
+                color: #D7B282;
+                background-color: #060203;
+                border: none;
+                border-right: 1px solid #1D090D;
+                border-bottom: 1px solid #2B1015;
+                padding: 7px;
+            }
+
+            QStatusBar {
+                color: #9A7E86;
+                background-color: #050102;
+                border-top: 1px solid #2B1015;
+            }
+
+            QLabel#clockLabel {
+                color: #D7B282;
+                padding-right: 8px;
+            }
+        """)
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName("The Network")
+    app.setOrganizationName("The Network")
+    app.setStyle("Fusion")
+
+    window = MainWindow()
+    window.show()
+
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
