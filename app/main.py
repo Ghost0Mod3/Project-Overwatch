@@ -1,4 +1,4 @@
-﻿import sys
+import sys
 from html import escape
 from pathlib import Path
 
@@ -13,8 +13,8 @@ from app.services.source_registry import (
     load_sources,
     save_sources,
 )
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtCore import Qt, QTimer, Signal, QUrl
+from PySide6.QtGui import QIcon, QPixmap, QDesktopServices
 from app.services.rss_worker import RSSCollectionThread
 
 from PySide6.QtWidgets import (
@@ -156,6 +156,12 @@ class DashboardPage(QWidget):
             "No reports collected. Open Active Events and select Refresh."
         )
         self.recent_list.setEnabled(False)
+        self.recent_list.setToolTip(
+            "Double-click an article to open its original source."
+        )
+        self.recent_list.itemDoubleClicked.connect(
+            self.open_recent_article
+        )
 
         recent_panel.content_layout.addWidget(
             self.recent_list,
@@ -297,6 +303,34 @@ class DashboardPage(QWidget):
             )
             self.recent_list.addItem(item)
 
+
+    def open_recent_article(self, item):
+        if item is None:
+            return
+
+        self.open_external_article(
+            item.data(Qt.ItemDataRole.UserRole)
+        )
+
+    @staticmethod
+    def open_external_article(url):
+        url = str(url or "").strip()
+
+        if not url:
+            return
+
+        parsed_url = QUrl(url)
+
+        if (
+            not parsed_url.isValid()
+            or parsed_url.scheme().casefold()
+            not in ("http", "https")
+        ):
+            return
+
+        QDesktopServices.openUrl(parsed_url)
+
+
 class ActiveEventsPage(QWidget):
     collection_completed = Signal(object)
 
@@ -361,6 +395,12 @@ class ActiveEventsPage(QWidget):
             ]
         )
         self.table.setObjectName("dataTable")
+        self.table.setToolTip(
+            "Double-click an article row to open its original source."
+        )
+        self.table.cellDoubleClicked.connect(
+            self.open_article_row
+        )
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -484,6 +524,47 @@ class ActiveEventsPage(QWidget):
                 )
 
         self.table.resizeColumnsToContents()
+
+
+    def open_article_row(self, row, column):
+        item = self.table.item(row, column)
+
+        if item is None:
+            item = self.table.item(row, 1)
+
+        if item is None:
+            return
+
+        url = item.data(Qt.ItemDataRole.UserRole)
+
+        if not url:
+            headline_item = self.table.item(row, 1)
+
+            if headline_item is not None:
+                url = headline_item.data(
+                    Qt.ItemDataRole.UserRole
+                )
+
+        self.open_external_article(url)
+
+    @staticmethod
+    def open_external_article(url):
+        url = str(url or "").strip()
+
+        if not url:
+            return
+
+        parsed_url = QUrl(url)
+
+        if (
+            not parsed_url.isValid()
+            or parsed_url.scheme().casefold()
+            not in ("http", "https")
+        ):
+            return
+
+        QDesktopServices.openUrl(parsed_url)
+
 
 class GlobalSignalsPage(QWidget):
     def __init__(self):
