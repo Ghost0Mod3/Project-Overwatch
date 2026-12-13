@@ -1,0 +1,47 @@
+﻿[
+  {
+    "id": "bbc-world",
+    "name": "BBC World",
+    "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "category": "WORLD",
+    "region": "GLOBAL",
+    "source_type": "PUBLISHER",
+    "enabled": true
+  },
+  {
+    "id": "bbc-technology",
+    "name": "BBC Technology",
+    "url": "https://feeds.bbci.co.uk/news/technology/rss.xml",
+    "category": "TECHNOLOGY",
+    "region": "GLOBAL",
+    "source_type": "PUBLISHER",
+    "enabled": true
+  },
+  {
+    "id": "nasa-breaking-news",
+    "name": "NASA Breaking News",
+    "url": "https://www.nasa.gov/news-release/feed/",
+    "category": "SCIENCE",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "cisa-news",
+    "name": "CISA News",
+    "url": "https://www.cisa.gov/news.xml",
+    "category": "CYBER",
+    "region": "UNITED STATES",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  },
+  {
+    "id": "usgs-earthquakes",
+    "name": "USGS Earthquakes",
+    "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/significant_month.atom",
+    "category": "EMERGENCY",
+    "region": "GLOBAL",
+    "source_type": "OFFICIAL",
+    "enabled": true
+  }
+]
