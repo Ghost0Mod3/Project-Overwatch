@@ -1,6 +1,7 @@
 ﻿import sys
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -29,7 +30,7 @@ NAVIGATION = [
 
 
 class StatusCard(QFrame):
-    def __init__(self, title, value, detail, color="#39ff72"):
+    def __init__(self, title, value, detail, color="#DC143C"):
         super().__init__()
         self.setObjectName("statusCard")
 
@@ -156,7 +157,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
-        self.setWindowTitle("Project Overwatch 2.0")
+        self.setWindowTitle("The Network")
+        self.setWindowIcon(QIcon("resources/network_logo.png"))
         self.resize(1440, 900)
         self.setMinimumSize(1050, 680)
 
@@ -179,7 +181,24 @@ class MainWindow(QMainWindow):
             self.pages.setCurrentIndex
         )
 
-        brand = QLabel("OVERWATCH")
+        logo = QLabel()
+        logo.setObjectName("networkLogo")
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        logo_pixmap = QPixmap("resources/network_logo.png")
+
+        if not logo_pixmap.isNull():
+            logo.setPixmap(
+                logo_pixmap.scaled(
+                    170,
+                    170,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        else:
+            logo.setText("LOGO NOT FOUND")
+        brand = QLabel("THE NETWORK")
         brand.setObjectName("brand")
 
         version = QLabel("COMMAND SYSTEM 2.0")
@@ -188,6 +207,7 @@ class MainWindow(QMainWindow):
         sidebar_header = QWidget()
         sidebar_header_layout = QVBoxLayout(sidebar_header)
         sidebar_header_layout.setContentsMargins(18, 22, 18, 18)
+        sidebar_header_layout.addWidget(logo)
         sidebar_header_layout.addWidget(brand)
         sidebar_header_layout.addWidget(version)
 
@@ -211,7 +231,7 @@ class MainWindow(QMainWindow):
 
         status_bar = QStatusBar()
         status_bar.showMessage(
-            "OVERWATCH CORE ONLINE  |  LOCAL MODE  |  NO SOURCES CONNECTED"
+            "THE NETWORK ONLINE  |  LOCAL MODE  |  NO SOURCES CONNECTED"
         )
         self.setStatusBar(status_bar)
 
@@ -220,26 +240,33 @@ class MainWindow(QMainWindow):
     def apply_theme(self):
         self.setStyleSheet("""
             QMainWindow, QWidget {
-                background-color: #060a08;
-                color: #c6e8ce;
+                background-color: #030000;
+                color: #F1D7AD;
                 font-family: "Segoe UI";
                 font-size: 13px;
             }
 
             QFrame#sidebar {
-                background-color: #09100c;
-                border-right: 1px solid #1d5a30;
+                background-color: #080304;
+                border-right: 1px solid #54242C;
             }
 
+
+            QLabel#networkLogo {
+                background-color: #030000;
+                border: 1px solid #54242C;
+                padding: 4px;
+                margin-bottom: 8px;
+            }
             QLabel#brand {
-                color: #39ff72;
+                color: #DC143C;
                 font-size: 23px;
                 font-weight: 800;
                 letter-spacing: 3px;
             }
 
             QLabel#version {
-                color: #588965;
+                color: #A66A76;
                 font-size: 10px;
                 font-weight: 700;
                 letter-spacing: 1px;
@@ -253,45 +280,45 @@ class MainWindow(QMainWindow):
             }
 
             QListWidget#navigation::item {
-                color: #78a984;
+                color: #A66A76;
                 border-left: 3px solid transparent;
                 padding: 14px 12px;
                 margin: 2px 0;
             }
 
             QListWidget#navigation::item:hover {
-                color: #c6e8ce;
-                background-color: #101c15;
+                color: #F1D7AD;
+                background-color: #16070A;
             }
 
             QListWidget#navigation::item:selected {
-                color: #39ff72;
-                background-color: #102318;
-                border-left: 3px solid #39ff72;
+                color: #DC143C;
+                background-color: #21070D;
+                border-left: 3px solid #DC143C;
             }
 
             QLabel#pageTitle {
-                color: #39ff72;
+                color: #DC143C;
                 font-size: 25px;
                 font-weight: 800;
                 letter-spacing: 2px;
             }
 
             QLabel#pageDescription {
-                color: #6f9c79;
+                color: #A66A76;
                 font-size: 13px;
             }
 
             QFrame#statusCard,
             QFrame#contentPanel {
-                background-color: #0b130e;
-                border: 1px solid #183d24;
+                background-color: #0B0506;
+                border: 1px solid #54242C;
                 border-radius: 3px;
             }
 
             QLabel#cardTitle,
             QLabel#panelTitle {
-                color: #79aa84;
+                color: #D7B282;
                 font-size: 11px;
                 font-weight: 700;
                 letter-spacing: 1px;
@@ -305,13 +332,13 @@ class MainWindow(QMainWindow):
             QLabel#cardDetail,
             QLabel#emptyState,
             QLabel#placeholder {
-                color: #587462;
+                color: #80515B;
             }
 
             QStatusBar {
-                background-color: #09100c;
-                color: #39ff72;
-                border-top: 1px solid #1d5a30;
+                background-color: #080304;
+                color: #DC143C;
+                border-top: 1px solid #54242C;
                 padding-left: 8px;
             }
         """)
@@ -319,8 +346,8 @@ class MainWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
-    app.setApplicationName("Project Overwatch 2.0")
-    app.setOrganizationName("Project Overwatch")
+    app.setApplicationName("The Network")
+    app.setOrganizationName("The Network")
     app.setStyle("Fusion")
 
     window = MainWindow()
@@ -331,3 +358,6 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+
