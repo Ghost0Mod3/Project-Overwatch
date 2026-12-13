@@ -15,6 +15,15 @@ from app.services.source_registry import (
 )
 from app.ui.operations_map_widget import OperationsMapWidget
 
+from app.core.watchlist import Watchlist
+from app.services.watchlist_matcher import WatchlistMatcher
+from app.services.watchlist_registry import (
+    WatchlistRegistryError,
+    add_watchlist,
+    load_watchlists,
+    update_watchlist,
+)
+
 from PySide6.QtCore import Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import QIcon, QPixmap, QDesktopServices
 from app.services.rss_worker import RSSCollectionThread
@@ -1260,9 +1269,21 @@ class OperationsMapPage(QWidget):
         self.region_name.setText(
             marker.region.title()
         )
+        confidence_label = (
+            "Explicit country reference"
+            if marker.confidence == "EXPLICIT"
+            else "Source-region association"
+        )
+
+        evidence = str(
+            marker.evidence
+            or "No location evidence recorded."
+        )
+
         self.location_accuracy.setText(
-            "Regional association\n"
-            "No precise event coordinates supplied"
+            confidence_label
+            + "\n"
+            + evidence
         )
         self.region_report_count.setText(
             f"Reports: {marker.count}"
@@ -1492,54 +1513,840 @@ class OperationsMapPage(QWidget):
 
 
 class WatchlistsPage(QWidget):
-    def __init__(self):
+    def __init__(self, application_state):
         super().__init__()
+
+        self.application_state = application_state
+        self.watchlists = []
+        self.selected_watchlist_id = None
+        self.creating_new = False
 
         heading = QLabel("Watchlists")
         heading.setObjectName("pageTitle")
 
-        list_widget = QListWidget()
-        list_widget.addItems(
+        description = QLabel(
+            "Configure the terms and source restrictions used to "
+            "match collected intelligence reports."
+        )
+        description.setObjectName("pageDescription")
+        description.setWordWrap(True)
+
+        self.status_label = QLabel(
+            "Loading Watchlists..."
+        )
+        self.status_label.setObjectName(
+            "watchlistStatus"
+        )
+        self.status_label.setWordWrap(True)
+
+        self.add_button = QPushButton(
+            "Add Watchlist"
+        )
+        self.add_button.clicked.connect(
+            self.begin_new_watchlist
+        )
+
+        self.reload_button = QPushButton(
+            "Reload"
+        )
+        self.reload_button.clicked.connect(
+            self.reload_watchlists
+        )
+
+        top_buttons = QHBoxLayout()
+        top_buttons.setSpacing(8)
+        top_buttons.addWidget(self.add_button)
+        top_buttons.addWidget(self.reload_button)
+        top_buttons.addStretch()
+
+        inventory_panel = SectionPanel(
+            "Configured Watchlists"
+        )
+
+        self.watchlist_list = QListWidget()
+        self.watchlist_list.setObjectName(
+            "watchlistInventory"
+        )
+        self.watchlist_list.setWordWrap(True)
+        self.watchlist_list.setSpacing(3)
+        self.watchlist_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.watchlist_list.currentItemChanged.connect(
+            self.handle_watchlist_selection
+        )
+
+        inventory_panel.content_layout.addWidget(
+            self.watchlist_list,
+            1,
+        )
+
+        editor_panel = SectionPanel(
+            "Selected Watchlist"
+        )
+
+        self.name_input = QLineEdit()
+        self.name_input.setPlaceholderText(
+            "Watchlist name"
+        )
+
+        self.id_input = QLineEdit()
+        self.id_input.setPlaceholderText(
+            "Generated from the Watchlist name"
+        )
+        self.id_input.setReadOnly(True)
+
+        self.enabled_input = QComboBox()
+        self.enabled_input.addItems(
             [
-                "Critical Infrastructure",
-                "Cybersecurity",
-                "Ukraine",
+                "Enabled",
+                "Disabled",
             ]
         )
 
-        detail = SectionPanel("Selected Watchlist")
-
-        detail_text = QLabel(
-            "Select a watchlist to review its terms, matches, history, "
-            "and alert configuration."
+        self.match_mode_input = QComboBox()
+        self.match_mode_input.addItems(
+            [
+                "ANY",
+                "ALL",
+            ]
         )
-        detail_text.setObjectName("bodyText")
-        detail_text.setWordWrap(True)
 
-        detail.content_layout.addWidget(detail_text)
-        detail.content_layout.addStretch()
+        self.terms_input = QLineEdit()
+        self.terms_input.setPlaceholderText(
+            "Comma-separated terms, for example: "
+            "arrested, charged, indicted"
+        )
 
-        add_button = QPushButton("Add watchlist")
-        edit_button = QPushButton("Edit")
-        delete_button = QPushButton("Delete")
+        self.categories_input = QLineEdit()
+        self.categories_input.setPlaceholderText(
+            "Optional categories, comma-separated"
+        )
 
-        buttons = QHBoxLayout()
-        buttons.addWidget(add_button)
-        buttons.addWidget(edit_button)
-        buttons.addWidget(delete_button)
-        buttons.addStretch()
+        self.regions_input = QLineEdit()
+        self.regions_input.setPlaceholderText(
+            "Optional regions, comma-separated"
+        )
+
+        self.sources_input = QLineEdit()
+        self.sources_input.setPlaceholderText(
+            "Optional exact source names, comma-separated"
+        )
+
+        editor_grid = QGridLayout()
+        editor_grid.setHorizontalSpacing(10)
+        editor_grid.setVerticalSpacing(8)
+
+        editor_grid.addWidget(
+            QLabel("Name"),
+            0,
+            0,
+        )
+        editor_grid.addWidget(
+            self.name_input,
+            0,
+            1,
+        )
+
+        editor_grid.addWidget(
+            QLabel("ID"),
+            1,
+            0,
+        )
+        editor_grid.addWidget(
+            self.id_input,
+            1,
+            1,
+        )
+
+        editor_grid.addWidget(
+            QLabel("State"),
+            2,
+            0,
+        )
+        editor_grid.addWidget(
+            self.enabled_input,
+            2,
+            1,
+        )
+
+        editor_grid.addWidget(
+            QLabel("Match mode"),
+            3,
+            0,
+        )
+        editor_grid.addWidget(
+            self.match_mode_input,
+            3,
+            1,
+        )
+
+        editor_grid.addWidget(
+            QLabel("Terms"),
+            4,
+            0,
+        )
+        editor_grid.addWidget(
+            self.terms_input,
+            4,
+            1,
+        )
+
+        editor_grid.addWidget(
+            QLabel("Categories"),
+            5,
+            0,
+        )
+        editor_grid.addWidget(
+            self.categories_input,
+            5,
+            1,
+        )
+
+        editor_grid.addWidget(
+            QLabel("Regions"),
+            6,
+            0,
+        )
+        editor_grid.addWidget(
+            self.regions_input,
+            6,
+            1,
+        )
+
+        editor_grid.addWidget(
+            QLabel("Sources"),
+            7,
+            0,
+        )
+        editor_grid.addWidget(
+            self.sources_input,
+            7,
+            1,
+        )
+
+        self.save_button = QPushButton(
+            "Save Changes"
+        )
+        self.save_button.setObjectName(
+            "primaryButton"
+        )
+        self.save_button.clicked.connect(
+            self.save_selected_watchlist
+        )
+
+        self.revert_button = QPushButton(
+            "Revert"
+        )
+        self.revert_button.clicked.connect(
+            self.revert_editor
+        )
+
+        editor_buttons = QHBoxLayout()
+        editor_buttons.addWidget(
+            self.save_button
+        )
+        editor_buttons.addWidget(
+            self.revert_button
+        )
+        editor_buttons.addStretch()
+
+        editor_panel.content_layout.addLayout(
+            editor_grid
+        )
+        editor_panel.content_layout.addLayout(
+            editor_buttons
+        )
+
+        matches_panel = SectionPanel(
+            "Current Matches"
+        )
+
+        self.match_count_label = QLabel(
+            "0 matches"
+        )
+        self.match_count_label.setObjectName(
+            "watchlistMatchCount"
+        )
+
+        self.match_list = QListWidget()
+        self.match_list.setObjectName(
+            "watchlistMatchList"
+        )
+        self.match_list.setWordWrap(True)
+        self.match_list.setSpacing(3)
+        self.match_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.match_list.setToolTip(
+            "Double-click a match to open its original source."
+        )
+        self.match_list.itemDoubleClicked.connect(
+            self.open_match
+        )
+        self.match_list.addItem(
+            "Select a Watchlist to view current matches."
+        )
+        self.match_list.setEnabled(False)
+
+        matches_panel.content_layout.addWidget(
+            self.match_count_label
+        )
+        matches_panel.content_layout.addWidget(
+            self.match_list,
+            1,
+        )
+
+        right_column = QVBoxLayout()
+        right_column.setSpacing(10)
+        right_column.addWidget(editor_panel)
+        right_column.addWidget(
+            matches_panel,
+            1,
+        )
 
         body = QHBoxLayout()
         body.setSpacing(12)
-        body.addWidget(list_widget, 2)
-        body.addWidget(detail, 3)
+        body.addWidget(
+            inventory_panel,
+            2,
+        )
+        body.addLayout(
+            right_column,
+            3,
+        )
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setContentsMargins(
+            22,
+            18,
+            22,
+            22,
+        )
         layout.setSpacing(12)
         layout.addWidget(heading)
-        layout.addLayout(buttons)
+        layout.addWidget(description)
+        layout.addLayout(top_buttons)
         layout.addLayout(body, 1)
+        layout.addWidget(self.status_label)
+
+        self.application_state.watchlist_matches_changed.connect(
+            self.handle_matches_changed
+        )
+
+        self.set_editor_enabled(False)
+        self.reload_watchlists()
+
+    @staticmethod
+    def split_values(value):
+        return [
+            item.strip()
+            for item in str(value or "")
+            .replace("\n", ",")
+            .split(",")
+            if item.strip()
+        ]
+
+    def set_editor_enabled(self, enabled):
+        for widget in (
+            self.name_input,
+            self.enabled_input,
+            self.match_mode_input,
+            self.terms_input,
+            self.categories_input,
+            self.regions_input,
+            self.sources_input,
+            self.save_button,
+            self.revert_button,
+        ):
+            widget.setEnabled(enabled)
+
+    def reload_watchlists(self):
+        previous_id = self.selected_watchlist_id
+
+        try:
+            self.watchlists = load_watchlists()
+        except WatchlistRegistryError as error:
+            self.show_status(
+                "Unable to load Watchlists: "
+                + str(error),
+                error=True,
+            )
+            return
+
+        self.refresh_match_state()
+
+        self.watchlist_list.blockSignals(True)
+        self.watchlist_list.clear()
+
+        matches_by_watchlist = {}
+
+        for match in (
+            self.application_state
+            .watchlist_match_records
+        ):
+            matches_by_watchlist[
+                match.watchlist_id
+            ] = (
+                matches_by_watchlist.get(
+                    match.watchlist_id,
+                    0,
+                )
+                + 1
+            )
+
+        selected_row = -1
+
+        for row, watchlist in enumerate(
+            self.watchlists
+        ):
+            state_marker = (
+                "●"
+                if watchlist.enabled
+                else "○"
+            )
+
+            match_count = matches_by_watchlist.get(
+                watchlist.id,
+                0,
+            )
+
+            filter_parts = [
+                watchlist.match_mode,
+                f"{len(watchlist.terms)} terms",
+            ]
+
+            if watchlist.sources:
+                filter_parts.append(
+                    ", ".join(
+                        watchlist.sources
+                    )
+                )
+            elif watchlist.categories:
+                filter_parts.append(
+                    ", ".join(
+                        watchlist.categories
+                    )
+                )
+
+            text = (
+                f"{state_marker} {watchlist.name}"
+                f"    {match_count} "
+                f"{'match' if match_count == 1 else 'matches'}"
+                + "\n  "
+                + " • ".join(filter_parts)
+            )
+
+            item = QListWidgetItem(text)
+            item.setData(
+                Qt.ItemDataRole.UserRole,
+                watchlist.id,
+            )
+            item.setToolTip(
+                ", ".join(watchlist.terms)
+            )
+
+            self.watchlist_list.addItem(item)
+
+            if watchlist.id == previous_id:
+                selected_row = row
+
+        self.watchlist_list.blockSignals(False)
+
+        self.show_status(
+            f"Loaded {len(self.watchlists)} "
+            f"{'Watchlist' if len(self.watchlists) == 1 else 'Watchlists'}."
+        )
+
+        if selected_row >= 0:
+            self.watchlist_list.setCurrentRow(
+                selected_row
+            )
+        elif self.watchlists:
+            self.watchlist_list.setCurrentRow(0)
+        else:
+            self.clear_editor()
+
+    def handle_watchlist_selection(
+        self,
+        current,
+        previous,
+    ):
+        if current is None:
+            self.clear_editor()
+            return
+
+        watchlist_id = current.data(
+            Qt.ItemDataRole.UserRole
+        )
+
+        watchlist = next(
+            (
+                item
+                for item in self.watchlists
+                if item.id == watchlist_id
+            ),
+            None,
+        )
+
+        if watchlist is None:
+            self.clear_editor()
+            return
+
+        self.creating_new = False
+        self.selected_watchlist_id = (
+            watchlist.id
+        )
+
+        self.populate_editor(watchlist)
+        self.populate_matches(
+            watchlist.id
+        )
+
+    def populate_editor(self, watchlist):
+        self.set_editor_enabled(True)
+
+        self.name_input.setText(
+            watchlist.name
+        )
+        self.id_input.setText(
+            watchlist.id
+        )
+        self.enabled_input.setCurrentText(
+            "Enabled"
+            if watchlist.enabled
+            else "Disabled"
+        )
+        self.match_mode_input.setCurrentText(
+            watchlist.match_mode
+        )
+        self.terms_input.setText(
+            ", ".join(watchlist.terms)
+        )
+        self.categories_input.setText(
+            ", ".join(
+                watchlist.categories
+            )
+        )
+        self.regions_input.setText(
+            ", ".join(
+                watchlist.regions
+            )
+        )
+        self.sources_input.setText(
+            ", ".join(
+                watchlist.sources
+            )
+        )
+
+    def clear_editor(self):
+        self.selected_watchlist_id = None
+        self.creating_new = False
+
+        self.name_input.clear()
+        self.id_input.clear()
+        self.enabled_input.setCurrentIndex(0)
+        self.match_mode_input.setCurrentText(
+            "ANY"
+        )
+        self.terms_input.clear()
+        self.categories_input.clear()
+        self.regions_input.clear()
+        self.sources_input.clear()
+
+        self.set_editor_enabled(False)
+
+        self.match_list.clear()
+        self.match_list.addItem(
+            "No Watchlist selected."
+        )
+        self.match_list.setEnabled(False)
+        self.match_count_label.setText(
+            "0 matches"
+        )
+
+    def begin_new_watchlist(self):
+        self.watchlist_list.clearSelection()
+        self.watchlist_list.setCurrentRow(-1)
+
+        self.creating_new = True
+        self.selected_watchlist_id = None
+
+        self.name_input.clear()
+        self.id_input.setText(
+            "Generated when saved"
+        )
+        self.enabled_input.setCurrentText(
+            "Enabled"
+        )
+        self.match_mode_input.setCurrentText(
+            "ANY"
+        )
+        self.terms_input.clear()
+        self.categories_input.clear()
+        self.regions_input.clear()
+        self.sources_input.clear()
+
+        self.set_editor_enabled(True)
+        self.name_input.setFocus()
+
+        self.match_list.clear()
+        self.match_list.addItem(
+            "Save this Watchlist to calculate matches."
+        )
+        self.match_list.setEnabled(False)
+        self.match_count_label.setText(
+            "0 matches"
+        )
+
+        self.show_status(
+            "Creating a new Watchlist."
+        )
+
+    def save_selected_watchlist(self):
+        name = self.name_input.text().strip()
+        terms = self.split_values(
+            self.terms_input.text()
+        )
+
+        if not name:
+            self.show_status(
+                "Watchlist name is required.",
+                error=True,
+            )
+            return
+
+        if not terms:
+            self.show_status(
+                "At least one matching term is required.",
+                error=True,
+            )
+            return
+
+        if self.creating_new:
+            watchlist_id = Watchlist.normalize_id(
+                name
+            )
+        else:
+            watchlist_id = (
+                self.selected_watchlist_id
+            )
+
+        try:
+            watchlist = Watchlist(
+                id=watchlist_id,
+                name=name,
+                terms=terms,
+                match_mode=(
+                    self.match_mode_input
+                    .currentText()
+                ),
+                regions=self.split_values(
+                    self.regions_input.text()
+                ),
+                categories=self.split_values(
+                    self.categories_input.text()
+                ),
+                sources=self.split_values(
+                    self.sources_input.text()
+                ),
+                enabled=(
+                    self.enabled_input.currentText()
+                    == "Enabled"
+                ),
+            )
+
+            if self.creating_new:
+                add_watchlist(watchlist)
+            else:
+                update_watchlist(watchlist)
+
+        except (
+            ValueError,
+            WatchlistRegistryError,
+        ) as error:
+            self.show_status(
+                "Unable to save Watchlist: "
+                + str(error),
+                error=True,
+            )
+            return
+
+        self.selected_watchlist_id = (
+            watchlist.id
+        )
+        self.creating_new = False
+
+        self.refresh_match_state()
+        self.reload_watchlists()
+
+        self.show_status(
+            f'Saved Watchlist "{watchlist.name}".'
+        )
+
+    def revert_editor(self):
+        if self.creating_new:
+            self.clear_editor()
+
+            if self.watchlists:
+                self.watchlist_list.setCurrentRow(
+                    0
+                )
+            return
+
+        watchlist = next(
+            (
+                item
+                for item in self.watchlists
+                if item.id
+                == self.selected_watchlist_id
+            ),
+            None,
+        )
+
+        if watchlist is not None:
+            self.populate_editor(watchlist)
+            self.populate_matches(
+                watchlist.id
+            )
+            self.show_status(
+                "Unsaved changes reverted."
+            )
+
+    def refresh_match_state(self):
+        matcher = WatchlistMatcher()
+
+        matches = matcher.evaluate(
+            self.application_state.articles,
+            self.watchlists,
+        )
+
+        self.application_state.watchlist_match_records = list(
+            matches
+        )
+
+        self.application_state.snapshot.watchlist_matches = len(
+            matches
+        )
+
+        self.application_state.watchlists_changed.emit(
+            len(matches)
+        )
+        self.application_state.watchlist_matches_changed.emit(
+            list(matches)
+        )
+        self.application_state.snapshot_changed.emit(
+            self.application_state.snapshot
+        )
+
+    def handle_matches_changed(self, matches):
+        if self.selected_watchlist_id:
+            self.populate_matches(
+                self.selected_watchlist_id
+            )
+
+    def populate_matches(self, watchlist_id):
+        matches = [
+            match
+            for match
+            in self.application_state.watchlist_match_records
+            if match.watchlist_id
+            == watchlist_id
+        ]
+
+        self.match_list.clear()
+
+        count = len(matches)
+
+        self.match_count_label.setText(
+            f"{count} "
+            f"{'match' if count == 1 else 'matches'}"
+        )
+
+        if not matches:
+            self.match_list.addItem(
+                "No current articles match this Watchlist."
+            )
+            self.match_list.setEnabled(False)
+            return
+
+        self.match_list.setEnabled(True)
+
+        for match in matches:
+            article = match.article
+
+            lines = [
+                article.source,
+                article.title,
+            ]
+
+            if match.matching_terms:
+                lines.append(
+                    "Matched: "
+                    + ", ".join(
+                        match.matching_terms[:8]
+                    )
+                )
+
+            item = QListWidgetItem(
+                "\n".join(lines)
+            )
+            item.setData(
+                Qt.ItemDataRole.UserRole,
+                article.url,
+            )
+            item.setToolTip(
+                article.summary
+                or article.title
+            )
+
+            self.match_list.addItem(item)
+
+    def open_match(self, item):
+        if item is None:
+            return
+
+        url = str(
+            item.data(
+                Qt.ItemDataRole.UserRole
+            )
+            or ""
+        ).strip()
+
+        if not url:
+            return
+
+        parsed_url = QUrl(url)
+
+        if (
+            parsed_url.isValid()
+            and parsed_url.scheme().casefold()
+            in ("http", "https")
+        ):
+            QDesktopServices.openUrl(
+                parsed_url
+            )
+
+    def show_status(
+        self,
+        message,
+        error=False,
+    ):
+        self.status_label.setText(
+            str(message)
+        )
+        self.status_label.setProperty(
+            "error",
+            bool(error),
+        )
+
+        self.status_label.style().unpolish(
+            self.status_label
+        )
+        self.status_label.style().polish(
+            self.status_label
+        )
+        self.status_label.update()
 
 
 class SystemStatusPage(QWidget):
@@ -2367,7 +3174,12 @@ class MainWindow(QMainWindow):
             ),
             "Operations Map",
         )
-        self.tabs.addTab(WatchlistsPage(), "Watchlists")
+        self.tabs.addTab(
+            WatchlistsPage(
+                self.application_state
+            ),
+            "Watchlists",
+        )
         self.tabs.addTab(SystemStatusPage(), "System Status")
         self.tabs.addTab(
             NetworkChatPage(self.application_state),
@@ -2861,6 +3673,42 @@ class MainWindow(QMainWindow):
                 background-color: #080304;
                 border: 1px solid #2B1015;
                 padding: 7px 10px;
+            }
+
+            QListWidget#watchlistInventory,
+            QListWidget#watchlistMatchList {
+                color: #F1D7AD;
+                background-color: #050102;
+                border: 1px solid #1D090D;
+                outline: none;
+            }
+
+            QListWidget#watchlistInventory::item,
+            QListWidget#watchlistMatchList::item {
+                border-bottom: 1px solid #1D090D;
+                padding: 8px 10px;
+            }
+
+            QListWidget#watchlistInventory::item:selected,
+            QListWidget#watchlistMatchList::item:selected {
+                background-color: #16070A;
+                border-left: 2px solid #DC143C;
+            }
+
+            QLabel#watchlistMatchCount {
+                color: #D7B282;
+                background-color: #080304;
+                border: 1px solid #2B1015;
+                padding: 6px 9px;
+            }
+
+            QLabel#watchlistStatus {
+                color: #9A7E86;
+                padding: 5px 2px;
+            }
+
+            QLabel#watchlistStatus[error="true"] {
+                color: #DC143C;
             }
 
             QLabel#sourceMessage {

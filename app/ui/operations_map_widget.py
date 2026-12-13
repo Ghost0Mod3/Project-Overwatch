@@ -1,9 +1,11 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
+
+from app.services.location_enricher import LocationEnricher
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
@@ -44,6 +46,9 @@ class MapMarker:
     latitude: float
     count: int
     articles: list
+    location_type: str = "REGION"
+    confidence: str = "FALLBACK"
+    evidence: str = ""
 
 
 class OperationsMapWidget(QWidget):
@@ -63,6 +68,11 @@ class OperationsMapWidget(QWidget):
         )
         self.country_paths = []
         self.markers = []
+
+        self.location_enricher = LocationEnricher(
+            self.geojson_path
+        )
+        self.unlocated_articles = []
 
         self.zoom = 1.0
         self.pan = QPointF(0.0, 0.0)
@@ -191,67 +201,125 @@ class OperationsMapWidget(QWidget):
 
     def set_articles(self, articles):
         grouped = {}
+        self.unlocated_articles = []
 
         for article in articles:
-            region = str(
-                getattr(
-                    article,
-                    "region",
-                    "",
-                )
-                or ""
-            ).strip().upper()
-
-            if (
-                not region
-                or region == "GLOBAL"
-            ):
-                continue
-
-            coordinates = (
-                REGION_COORDINATES.get(
-                    region
-                )
+            locations = (
+                self.location_enricher
+                .enrich_article(article)
             )
 
-            if coordinates is None:
+            if not locations:
+                self.unlocated_articles.append(
+                    article
+                )
                 continue
 
-            grouped.setdefault(
-                region,
-                {
-                    "coordinates": (
-                        coordinates
+            for location in locations:
+                key = (
+                    location.name.casefold(),
+                    round(
+                        location.latitude,
+                        4,
                     ),
-                    "articles": [],
-                },
-            )["articles"].append(article)
+                    round(
+                        location.longitude,
+                        4,
+                    ),
+                )
+
+                entry = grouped.setdefault(
+                    key,
+                    {
+                        "name": location.name,
+                        "latitude": (
+                            location.latitude
+                        ),
+                        "longitude": (
+                            location.longitude
+                        ),
+                        "location_type": (
+                            location.location_type
+                        ),
+                        "confidence": (
+                            location.confidence
+                        ),
+                        "evidence": (
+                            location.evidence
+                        ),
+                        "articles": [],
+                        "article_ids": set(),
+                    },
+                )
+
+                article_id = id(article)
+
+                if (
+                    article_id
+                    not in entry["article_ids"]
+                ):
+                    entry["article_ids"].add(
+                        article_id
+                    )
+                    entry["articles"].append(
+                        article
+                    )
+
+                # Explicit article evidence should replace a weaker
+                # source-association fallback for the same location.
+                if (
+                    location.confidence
+                    == "EXPLICIT"
+                    and entry["confidence"]
+                    != "EXPLICIT"
+                ):
+                    entry["location_type"] = (
+                        location.location_type
+                    )
+                    entry["confidence"] = (
+                        location.confidence
+                    )
+                    entry["evidence"] = (
+                        location.evidence
+                    )
 
         self.markers = []
 
-        for region, entry in grouped.items():
-            longitude, latitude = entry[
-                "coordinates"
-            ]
-
+        for entry in grouped.values():
             self.markers.append(
                 MapMarker(
-                    region=region,
-                    longitude=longitude,
-                    latitude=latitude,
+                    region=entry["name"],
+                    longitude=entry[
+                        "longitude"
+                    ],
+                    latitude=entry[
+                        "latitude"
+                    ],
                     count=len(
                         entry["articles"]
                     ),
                     articles=list(
                         entry["articles"]
                     ),
+                    location_type=entry[
+                        "location_type"
+                    ],
+                    confidence=entry[
+                        "confidence"
+                    ],
+                    evidence=entry[
+                        "evidence"
+                    ],
                 )
             )
 
         self.markers.sort(
-            key=lambda marker:
-            marker.count,
-            reverse=True,
+            key=lambda marker: (
+                marker.confidence
+                != "EXPLICIT",
+                -marker.count,
+                marker.region.casefold(),
+            )
         )
 
         self.update()
