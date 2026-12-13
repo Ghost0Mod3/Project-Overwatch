@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QStatusBar,
     QTabWidget,
+    QTextBrowser,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -560,6 +561,188 @@ class SystemStatusPage(QWidget):
         layout.addWidget(status_table, 1)
 
 
+
+class NetworkChatPage(QWidget):
+    def __init__(self):
+        super().__init__()
+
+        self.connected = False
+
+        heading = QLabel("Network Chat")
+        heading.setObjectName("pageTitle")
+
+        description = QLabel(
+            "Shared IRC workspace for authorized users of The Network."
+        )
+        description.setObjectName("pageDescription")
+
+        self.connection_status = QLabel("Disconnected")
+        self.connection_status.setObjectName("chatDisconnected")
+
+        self.server_input = QLineEdit()
+        self.server_input.setPlaceholderText("IRC server")
+        self.server_input.setText("irc.example.net")
+
+        self.nickname_input = QLineEdit()
+        self.nickname_input.setPlaceholderText("Nickname")
+        self.nickname_input.setText("ghost0mod3")
+
+        self.channel_input = QLineEdit()
+        self.channel_input.setPlaceholderText("Channel")
+        self.channel_input.setText("#the-network")
+
+        self.connect_button = QPushButton("Connect")
+        self.connect_button.setObjectName("primaryButton")
+        self.connect_button.clicked.connect(
+            self.show_backend_notice
+        )
+
+        connection_controls = QHBoxLayout()
+        connection_controls.setSpacing(8)
+        connection_controls.addWidget(self.connection_status)
+        connection_controls.addWidget(self.server_input, 2)
+        connection_controls.addWidget(self.nickname_input, 1)
+        connection_controls.addWidget(self.channel_input, 1)
+        connection_controls.addWidget(self.connect_button)
+
+        channels_panel = SectionPanel("Channels")
+
+        self.channel_list = QListWidget()
+        self.channel_list.addItem("#the-network")
+        self.channel_list.setCurrentRow(0)
+
+        channels_panel.content_layout.addWidget(
+            self.channel_list,
+            1,
+        )
+
+        channel_buttons = QHBoxLayout()
+
+        add_channel_button = QPushButton("Join")
+        add_channel_button.setEnabled(False)
+
+        leave_channel_button = QPushButton("Leave")
+        leave_channel_button.setEnabled(False)
+
+        channel_buttons.addWidget(add_channel_button)
+        channel_buttons.addWidget(leave_channel_button)
+
+        channels_panel.content_layout.addLayout(
+            channel_buttons
+        )
+
+        conversation_panel = SectionPanel("#the-network")
+
+        self.chat_history = QTextBrowser()
+        self.chat_history.setObjectName("chatHistory")
+        self.chat_history.setOpenExternalLinks(False)
+        self.chat_history.setHtml(
+            """
+            <div style="color:#9A7E86;">
+                <p>
+                    <span style="color:#D7B282;">
+                        System:
+                    </span>
+                    Network Chat is installed but disconnected.
+                </p>
+                <p>
+                    Configure a shared IRC server before connecting.
+                </p>
+            </div>
+            """
+        )
+
+        conversation_panel.content_layout.addWidget(
+            self.chat_history,
+            1,
+        )
+
+        users_panel = SectionPanel("Users")
+
+        self.user_list = QListWidget()
+        self.user_list.addItem("Not connected")
+        self.user_list.setEnabled(False)
+
+        users_panel.content_layout.addWidget(
+            self.user_list,
+            1,
+        )
+
+        chat_columns = QHBoxLayout()
+        chat_columns.setSpacing(10)
+        chat_columns.addWidget(channels_panel, 1)
+        chat_columns.addWidget(conversation_panel, 4)
+        chat_columns.addWidget(users_panel, 1)
+
+        self.message_input = QLineEdit()
+        self.message_input.setPlaceholderText(
+            "Connect to send a message..."
+        )
+        self.message_input.setEnabled(False)
+        self.message_input.returnPressed.connect(
+            self.send_message
+        )
+
+        self.send_button = QPushButton("Send")
+        self.send_button.setEnabled(False)
+        self.send_button.clicked.connect(
+            self.send_message
+        )
+
+        message_row = QHBoxLayout()
+        message_row.setSpacing(8)
+        message_row.addWidget(self.message_input, 1)
+        message_row.addWidget(self.send_button)
+
+        security_note = QLabel(
+            "IRC messages are visible to the configured server. "
+            "Do not share passwords, API keys, private evidence, "
+            "or sensitive investigation data."
+        )
+        security_note.setObjectName("chatSecurityNote")
+        security_note.setWordWrap(True)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(description)
+        layout.addLayout(connection_controls)
+        layout.addLayout(chat_columns, 1)
+        layout.addLayout(message_row)
+        layout.addWidget(security_note)
+
+    def show_backend_notice(self):
+        server = self.server_input.text().strip()
+        nickname = self.nickname_input.text().strip()
+        channel = self.channel_input.text().strip()
+
+        if not server or not nickname or not channel:
+            self.chat_history.append(
+                '<p style="color:#DC143C;">'
+                "System: Server, nickname, and channel are required."
+                "</p>"
+            )
+            return
+
+        self.chat_history.append(
+            '<p style="color:#D7B282;">'
+            "System: The chat interface is ready. "
+            "The TLS IRC connection service has not been installed yet."
+            "</p>"
+        )
+
+    def send_message(self):
+        if not self.connected:
+            return
+
+        message = self.message_input.text().strip()
+
+        if not message:
+            return
+
+        self.message_input.clear()
+
 class PlaceholderPage(QWidget):
     def __init__(self, title: str, description: str):
         super().__init__()
@@ -610,6 +793,10 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(OperationsMapPage(), "Operations Map")
         self.tabs.addTab(WatchlistsPage(), "Watchlists")
         self.tabs.addTab(SystemStatusPage(), "System Status")
+        self.tabs.addTab(
+            NetworkChatPage(),
+            "Network Chat",
+        )
         self.tabs.addTab(
             PlaceholderPage(
                 "Archive",
@@ -927,6 +1114,28 @@ class MainWindow(QMainWindow):
                 padding: 7px;
             }
 
+            QTextBrowser#chatHistory {
+                color: #F1D7AD;
+                background-color: #050102;
+                border: 1px solid #1D090D;
+                padding: 8px;
+                selection-background-color: #720018;
+            }
+
+            QLabel#chatDisconnected {
+                color: #A66A76;
+                background-color: #080304;
+                border: 1px solid #351018;
+                padding: 7px 10px;
+                min-width: 90px;
+            }
+
+            QLabel#chatSecurityNote {
+                color: #80515B;
+                font-size: 11px;
+                padding: 4px 2px;
+            }
+
             QStatusBar {
                 color: #9A7E86;
                 background-color: #050102;
@@ -954,5 +1163,6 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
