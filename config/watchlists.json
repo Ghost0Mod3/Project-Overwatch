@@ -1,0 +1,46 @@
+﻿[
+  {
+    "id": "critical-infrastructure",
+    "name": "Critical Infrastructure",
+    "terms": [
+      "critical infrastructure",
+      "power grid",
+      "water system"
+    ],
+    "match_mode": "ANY",
+    "regions": [],
+    "categories": [],
+    "enabled": true
+  },
+  {
+    "id": "cybersecurity",
+    "name": "Cybersecurity",
+    "terms": [
+      "cyber",
+      "ransomware",
+      "data breach",
+      "vulnerability"
+    ],
+    "match_mode": "ANY",
+    "regions": [],
+    "categories": [
+      "CYBER",
+      "TECHNOLOGY"
+    ],
+    "enabled": true
+  },
+  {
+    "id": "earthquakes",
+    "name": "Significant Earthquakes",
+    "terms": [
+      "earthquake",
+      "magnitude"
+    ],
+    "match_mode": "ANY",
+    "regions": [],
+    "categories": [
+      "EMERGENCY"
+    ],
+    "enabled": true
+  }
+]
