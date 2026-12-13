@@ -566,82 +566,355 @@ class ActiveEventsPage(QWidget):
         QDesktopServices.openUrl(parsed_url)
 
 
+
 class GlobalSignalsPage(QWidget):
-    def __init__(self):
+    def __init__(self, application_state):
         super().__init__()
+
+        self.application_state = application_state
+        self.signal_results = []
+        self.signal_cards = {}
 
         heading = QLabel("Global Signals")
         heading.setObjectName("pageTitle")
 
         description = QLabel(
-            "News-derived attention levels. Signals indicate reporting "
-            "volume and configured matches, not independently verified risk."
+            "News-derived attention levels based on collected reports, "
+            "configured indicators, source metadata, and watchlist overlap. "
+            "Signals are not independently verified threat assessments."
         )
         description.setObjectName("pageDescription")
         description.setWordWrap(True)
 
-        signal_grid = QGridLayout()
-        signal_grid.setSpacing(10)
+        self.last_updated_label = QLabel(
+            "Waiting for an Active Events refresh."
+        )
+        self.last_updated_label.setObjectName(
+            "signalUpdated"
+        )
 
-        signals = [
-            ("Ukraine", "No signal", "0 matching reports"),
-            ("Taiwan", "No signal", "0 matching reports"),
-            ("Middle East", "No signal", "0 matching reports"),
-            ("Cyber", "No signal", "0 matching reports"),
-            ("Infrastructure", "No signal", "0 matching reports"),
-            ("Public Safety", "No signal", "0 matching reports"),
+        self.signal_grid = QGridLayout()
+        self.signal_grid.setSpacing(10)
+
+        signal_names = [
+            ("ukraine", "Ukraine"),
+            ("taiwan", "Taiwan"),
+            ("middle-east", "Middle East"),
+            ("cyber", "Cyber"),
+            ("infrastructure", "Infrastructure"),
+            ("public-safety", "Public Safety"),
         ]
 
-        for index, signal in enumerate(signals):
-            panel = self.create_signal_panel(*signal)
-            signal_grid.addWidget(panel, index // 3, index % 3)
+        for index, (signal_id, name) in enumerate(
+            signal_names
+        ):
+            card = self.create_signal_card(
+                signal_id,
+                name,
+            )
 
-        explanation = SectionPanel("Signal Method")
+            self.signal_grid.addWidget(
+                card,
+                index // 3,
+                index % 3,
+            )
 
-        explanation_text = QLabel(
-            "Future signal calculations will use article priority, "
-            "publication age, watchlist matches, source metadata, and "
-            "corroborating reports. Every score will remain explainable."
+        details_panel = SectionPanel("Signal Analysis")
+
+        self.signal_selector = QComboBox()
+        self.signal_selector.addItems(
+            [
+                "Ukraine",
+                "Taiwan",
+                "Middle East",
+                "Cyber",
+                "Infrastructure",
+                "Public Safety",
+            ]
         )
-        explanation_text.setWordWrap(True)
-        explanation_text.setObjectName("bodyText")
+        self.signal_selector.currentTextChanged.connect(
+            self.update_selected_signal
+        )
 
-        explanation.content_layout.addWidget(explanation_text)
-        explanation.content_layout.addStretch()
+        self.explanation_label = QLabel(
+            "Refresh Active Events to calculate signals."
+        )
+        self.explanation_label.setObjectName(
+            "signalExplanation"
+        )
+        self.explanation_label.setWordWrap(True)
+
+        self.score_label = QLabel(
+            "Score: 0  |  Reports: 0"
+        )
+        self.score_label.setObjectName(
+            "signalScore"
+        )
+
+        self.supporting_reports = QListWidget()
+        self.supporting_reports.setObjectName(
+            "signalReports"
+        )
+        self.supporting_reports.setToolTip(
+            "Double-click a report to open its original source."
+        )
+        self.supporting_reports.itemDoubleClicked.connect(
+            self.open_supporting_report
+        )
+        self.supporting_reports.addItem(
+            "No supporting reports."
+        )
+        self.supporting_reports.setEnabled(False)
+
+        details_panel.content_layout.addWidget(
+            self.signal_selector
+        )
+        details_panel.content_layout.addWidget(
+            self.score_label
+        )
+        details_panel.content_layout.addWidget(
+            self.explanation_label
+        )
+        details_panel.content_layout.addWidget(
+            self.supporting_reports,
+            1,
+        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 18, 22, 22)
         layout.setSpacing(12)
         layout.addWidget(heading)
         layout.addWidget(description)
-        layout.addLayout(signal_grid)
-        layout.addWidget(explanation, 1)
 
-    @staticmethod
-    def create_signal_panel(
-        region: str,
-        level: str,
-        detail: str,
-    ) -> QFrame:
+        top_status = QHBoxLayout()
+        top_status.addWidget(
+            self.last_updated_label
+        )
+        top_status.addStretch()
+
+        layout.addLayout(top_status)
+        layout.addLayout(self.signal_grid)
+        layout.addWidget(details_panel, 1)
+
+        self.application_state.signals_changed.connect(
+            self.update_signals
+        )
+
+        self.application_state.snapshot_changed.connect(
+            self.update_snapshot
+        )
+
+        if self.application_state.signal_results:
+            self.update_signals(
+                self.application_state.signal_results
+            )
+
+    def create_signal_card(
+        self,
+        signal_id,
+        name,
+    ):
         panel = QFrame()
         panel.setObjectName("signalPanel")
+        panel.setProperty(
+            "signalLevel",
+            "NO SIGNAL",
+        )
 
-        region_label = QLabel(region)
-        region_label.setObjectName("signalRegion")
+        name_label = QLabel(name)
+        name_label.setObjectName("signalRegion")
 
-        level_label = QLabel(level)
+        level_label = QLabel("NO SIGNAL")
         level_label.setObjectName("signalLevel")
 
-        detail_label = QLabel(detail)
-        detail_label.setObjectName("signalDetail")
+        score_label = QLabel(
+            "Score 0  |  0 matching reports"
+        )
+        score_label.setObjectName("signalDetail")
+
+        terms_label = QLabel(
+            "No indicators matched"
+        )
+        terms_label.setObjectName("signalTerms")
+        terms_label.setWordWrap(True)
 
         layout = QVBoxLayout(panel)
-        layout.addWidget(region_label)
+        layout.setContentsMargins(11, 9, 11, 9)
+        layout.setSpacing(5)
+        layout.addWidget(name_label)
         layout.addWidget(level_label)
-        layout.addWidget(detail_label)
-        layout.addStretch()
+        layout.addWidget(score_label)
+        layout.addWidget(terms_label)
+
+        panel.signal_id = signal_id
+        panel.name_label = name_label
+        panel.level_label = level_label
+        panel.score_label = score_label
+        panel.terms_label = terms_label
+
+        self.signal_cards[signal_id] = panel
 
         return panel
+
+    def update_snapshot(self, snapshot):
+        self.last_updated_label.setText(
+            "Last collection: "
+            + str(snapshot.last_refresh)
+        )
+
+    def update_signals(self, results):
+        self.signal_results = list(results)
+
+        for result in self.signal_results:
+            card = self.signal_cards.get(
+                result.signal_id
+            )
+
+            if card is None:
+                continue
+
+            card.level_label.setText(
+                result.level
+            )
+
+            report_word = (
+                "report"
+                if result.report_count == 1
+                else "reports"
+            )
+
+            card.score_label.setText(
+                f"Score {result.score}  |  "
+                f"{result.report_count} matching "
+                f"{report_word}"
+            )
+
+            visible_terms = [
+                term
+                for term in result.matching_terms
+                if not term.startswith(
+                    ("region:", "category:")
+                )
+            ]
+
+            if visible_terms:
+                card.terms_label.setText(
+                    "Indicators: "
+                    + ", ".join(visible_terms[:5])
+                )
+            else:
+                metadata_terms = [
+                    term
+                    for term in result.matching_terms
+                    if term.startswith(
+                        ("region:", "category:")
+                    )
+                ]
+
+                card.terms_label.setText(
+                    "Matches: "
+                    + ", ".join(metadata_terms[:4])
+                    if metadata_terms
+                    else "No indicators matched"
+                )
+
+            card.setProperty(
+                "signalLevel",
+                result.level,
+            )
+
+            card.style().unpolish(card)
+            card.style().polish(card)
+            card.update()
+
+        self.update_selected_signal(
+            self.signal_selector.currentText()
+        )
+
+    def update_selected_signal(self, name):
+        selected = next(
+            (
+                result
+                for result in self.signal_results
+                if result.name == name
+            ),
+            None,
+        )
+
+        self.supporting_reports.clear()
+
+        if selected is None:
+            self.score_label.setText(
+                "Score: 0  |  Reports: 0"
+            )
+            self.explanation_label.setText(
+                "Refresh Active Events to calculate signals."
+            )
+            self.supporting_reports.addItem(
+                "No supporting reports."
+            )
+            self.supporting_reports.setEnabled(False)
+            return
+
+        self.score_label.setText(
+            f"Level: {selected.level}  |  "
+            f"Score: {selected.score}  |  "
+            f"Reports: {selected.report_count}"
+        )
+
+        self.explanation_label.setText(
+            selected.explanation
+        )
+
+        if not selected.articles:
+            self.supporting_reports.addItem(
+                "No supporting reports."
+            )
+            self.supporting_reports.setEnabled(False)
+            return
+
+        self.supporting_reports.setEnabled(True)
+
+        for article in selected.articles[:25]:
+            item = QListWidgetItem(
+                f"{article.source}  |  {article.title}"
+            )
+
+            item.setToolTip(
+                article.summary or article.title
+            )
+
+            item.setData(
+                Qt.ItemDataRole.UserRole,
+                article.url,
+            )
+
+            self.supporting_reports.addItem(item)
+
+    def open_supporting_report(self, item):
+        if item is None:
+            return
+
+        url = str(
+            item.data(
+                Qt.ItemDataRole.UserRole
+            )
+            or ""
+        ).strip()
+
+        if not url:
+            return
+
+        parsed_url = QUrl(url)
+
+        if (
+            parsed_url.isValid()
+            and parsed_url.scheme().casefold()
+            in ("http", "https")
+        ):
+            QDesktopServices.openUrl(
+                parsed_url
+            )
 
 
 class OperationsMapPage(QWidget):
@@ -1548,7 +1821,12 @@ class MainWindow(QMainWindow):
             ActiveEventsPage(self.application_state),
             "Active Events",
         )
-        self.tabs.addTab(GlobalSignalsPage(), "Global Signals")
+        self.tabs.addTab(
+            GlobalSignalsPage(
+                self.application_state
+            ),
+            "Global Signals",
+        )
         self.tabs.addTab(OperationsMapPage(), "Operations Map")
         self.tabs.addTab(WatchlistsPage(), "Watchlists")
         self.tabs.addTab(SystemStatusPage(), "System Status")
@@ -1792,6 +2070,80 @@ class MainWindow(QMainWindow):
             QLabel#signalDetail {
                 color: #9A7E86;
                 font-size: 11px;
+            }
+
+            QLabel#signalTerms {
+                color: #80515B;
+                font-size: 10px;
+            }
+
+            QLabel#signalUpdated {
+                color: #9A7E86;
+                font-size: 11px;
+            }
+
+            QLabel#signalExplanation {
+                color: #C8AFA0;
+                background-color: #050102;
+                border-left: 2px solid #54242C;
+                padding: 9px;
+            }
+
+            QLabel#signalScore {
+                color: #D7B282;
+                font-weight: 650;
+                padding: 4px 0;
+            }
+
+            QListWidget#signalReports {
+                color: #F1D7AD;
+                background-color: #050102;
+                border: 1px solid #1D090D;
+            }
+
+            QFrame#signalPanel[signalLevel="LOW"] {
+                border-color: #50351E;
+            }
+
+            QFrame#signalPanel[signalLevel="GUARDED"] {
+                border-color: #79551F;
+            }
+
+            QFrame#signalPanel[signalLevel="ELEVATED"] {
+                border-color: #A56B1E;
+            }
+
+            QFrame#signalPanel[signalLevel="HIGH"] {
+                border-color: #9C2337;
+            }
+
+            QFrame#signalPanel[signalLevel="CRITICAL"] {
+                border: 2px solid #DC143C;
+            }
+
+            QFrame#signalPanel[signalLevel="CRITICAL"]
+            QLabel#signalLevel {
+                color: #FF365F;
+            }
+
+            QFrame#signalPanel[signalLevel="HIGH"]
+            QLabel#signalLevel {
+                color: #E45A70;
+            }
+
+            QFrame#signalPanel[signalLevel="ELEVATED"]
+            QLabel#signalLevel {
+                color: #D79435;
+            }
+
+            QFrame#signalPanel[signalLevel="GUARDED"]
+            QLabel#signalLevel {
+                color: #C7A05E;
+            }
+
+            QFrame#signalPanel[signalLevel="LOW"]
+            QLabel#signalLevel {
+                color: #A98C63;
             }
 
             QLabel#mapTitle {
