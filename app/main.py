@@ -8,6 +8,11 @@ from app.services.irc_client import (
     load_chat_config,
 )
 from app.services.application_state import ApplicationState
+from app.services.source_registry import (
+    SourceRegistryError,
+    load_sources,
+    save_sources,
+)
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
 from app.services.rss_worker import RSSCollectionThread
@@ -1137,6 +1142,277 @@ class NetworkChatPage(QWidget):
         self.connection_status.update()
 
 
+
+class SourcesPage(QWidget):
+    COLUMN_ENABLED = 0
+    COLUMN_NAME = 1
+    COLUMN_CATEGORY = 2
+    COLUMN_REGION = 3
+    COLUMN_TYPE = 4
+    COLUMN_URL = 5
+    COLUMN_ID = 6
+
+    def __init__(self):
+        super().__init__()
+
+        self.sources = []
+
+        heading = QLabel("Sources")
+        heading.setObjectName("pageTitle")
+
+        description = QLabel(
+            "Enable or disable the public information sources used by "
+            "Active Events. Changes take effect on the next refresh."
+        )
+        description.setObjectName("pageDescription")
+        description.setWordWrap(True)
+
+        self.summary_label = QLabel()
+        self.summary_label.setObjectName("sourceSummary")
+
+        self.message_label = QLabel()
+        self.message_label.setObjectName("sourceMessage")
+        self.message_label.setWordWrap(True)
+
+        self.table = QTableWidget(0, 7)
+        self.table.setObjectName("dataTable")
+        self.table.setHorizontalHeaderLabels(
+            [
+                "Enabled",
+                "Source",
+                "Category",
+                "Region",
+                "Type",
+                "Feed URL",
+                "ID",
+            ]
+        )
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+        self.table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+
+        self.reload_button = QPushButton("Reload")
+        self.reload_button.clicked.connect(
+            self.reload_sources
+        )
+
+        self.enable_all_button = QPushButton("Enable all")
+        self.enable_all_button.clicked.connect(
+            lambda: self.set_all_enabled(True)
+        )
+
+        self.disable_all_button = QPushButton("Disable all")
+        self.disable_all_button.clicked.connect(
+            lambda: self.set_all_enabled(False)
+        )
+
+        self.save_button = QPushButton("Save changes")
+        self.save_button.setObjectName("primaryButton")
+        self.save_button.clicked.connect(
+            self.save_changes
+        )
+
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+        controls.addWidget(self.reload_button)
+        controls.addWidget(self.enable_all_button)
+        controls.addWidget(self.disable_all_button)
+        controls.addStretch()
+        controls.addWidget(self.save_button)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22, 18, 22, 22)
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(description)
+        layout.addLayout(controls)
+        layout.addWidget(self.summary_label)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.message_label)
+
+        self.reload_sources()
+
+    def reload_sources(self):
+        try:
+            self.sources = load_sources()
+        except SourceRegistryError as error:
+            self.show_message(
+                f"Unable to load sources: {error}",
+                error=True,
+            )
+            return
+
+        self.table.setRowCount(len(self.sources))
+
+        for row, source in enumerate(self.sources):
+            enabled_item = QTableWidgetItem()
+            enabled_item.setFlags(
+                Qt.ItemFlag.ItemIsEnabled
+                | Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            enabled_item.setCheckState(
+                Qt.CheckState.Checked
+                if source.enabled
+                else Qt.CheckState.Unchecked
+            )
+            enabled_item.setData(
+                Qt.ItemDataRole.UserRole,
+                source.id,
+            )
+
+            values = [
+                source.name,
+                source.category,
+                source.region,
+                source.source_type,
+                source.url,
+                source.id,
+            ]
+
+            self.table.setItem(
+                row,
+                self.COLUMN_ENABLED,
+                enabled_item,
+            )
+
+            for offset, value in enumerate(values, start=1):
+                item = QTableWidgetItem(str(value))
+                item.setToolTip(str(value))
+                self.table.setItem(row, offset, item)
+
+        self.table.resizeColumnsToContents()
+        self.update_summary()
+        self.show_message(
+            "Source registry loaded.",
+            error=False,
+        )
+
+    def save_changes(self):
+        updated_sources = []
+
+        for row, source in enumerate(self.sources):
+            enabled_item = self.table.item(
+                row,
+                self.COLUMN_ENABLED,
+            )
+
+            enabled = (
+                enabled_item is not None
+                and enabled_item.checkState()
+                == Qt.CheckState.Checked
+            )
+
+            updated_sources.append(
+                type(source)(
+                    id=source.id,
+                    name=source.name,
+                    url=source.url,
+                    category=source.category,
+                    region=source.region,
+                    source_type=source.source_type,
+                    enabled=enabled,
+                )
+            )
+
+        try:
+            save_sources(updated_sources)
+        except SourceRegistryError as error:
+            self.show_message(
+                f"Unable to save sources: {error}",
+                error=True,
+            )
+            return
+
+        self.sources = updated_sources
+        self.update_summary()
+
+        self.show_message(
+            "Source changes saved. Active Events will use the "
+            "new configuration on its next refresh.",
+            error=False,
+        )
+
+    def set_all_enabled(self, enabled):
+        state = (
+            Qt.CheckState.Checked
+            if enabled
+            else Qt.CheckState.Unchecked
+        )
+
+        for row in range(self.table.rowCount()):
+            item = self.table.item(
+                row,
+                self.COLUMN_ENABLED,
+            )
+
+            if item is not None:
+                item.setCheckState(state)
+
+        self.update_summary_from_table()
+
+    def update_summary(self):
+        enabled_count = sum(
+            1 for source in self.sources
+            if source.enabled
+        )
+
+        disabled_count = (
+            len(self.sources) - enabled_count
+        )
+
+        self.summary_label.setText(
+            f"{len(self.sources)} configured  |  "
+            f"{enabled_count} enabled  |  "
+            f"{disabled_count} disabled"
+        )
+
+    def update_summary_from_table(self):
+        enabled_count = 0
+
+        for row in range(self.table.rowCount()):
+            item = self.table.item(
+                row,
+                self.COLUMN_ENABLED,
+            )
+
+            if (
+                item is not None
+                and item.checkState()
+                == Qt.CheckState.Checked
+            ):
+                enabled_count += 1
+
+        disabled_count = (
+            self.table.rowCount() - enabled_count
+        )
+
+        self.summary_label.setText(
+            f"{self.table.rowCount()} configured  |  "
+            f"{enabled_count} enabled  |  "
+            f"{disabled_count} disabled  |  "
+            f"Unsaved changes"
+        )
+
+    def show_message(self, message, error=False):
+        self.message_label.setText(str(message))
+        self.message_label.setProperty(
+            "error",
+            bool(error),
+        )
+
+        self.message_label.style().unpolish(
+            self.message_label
+        )
+        self.message_label.style().polish(
+            self.message_label
+        )
+        self.message_label.update()
+
 class PlaceholderPage(QWidget):
     def __init__(self, title: str, description: str):
         super().__init__()
@@ -1214,10 +1490,7 @@ class MainWindow(QMainWindow):
             "OSINT",
         )
         self.tabs.addTab(
-            PlaceholderPage(
-                "Sources",
-                "Configure feeds, source metadata, and collection health.",
-            ),
+            SourcesPage(),
             "Sources",
         )
         self.tabs.addTab(
@@ -1554,6 +1827,22 @@ class MainWindow(QMainWindow):
                 padding: 4px 2px;
             }
 
+
+            QLabel#sourceSummary {
+                color: #D7B282;
+                background-color: #080304;
+                border: 1px solid #2B1015;
+                padding: 7px 10px;
+            }
+
+            QLabel#sourceMessage {
+                color: #9A7E86;
+                padding: 5px 2px;
+            }
+
+            QLabel#sourceMessage[error="true"] {
+                color: #DC143C;
+            }
             QStatusBar {
                 color: #9A7E86;
                 background-color: #050102;
@@ -1581,6 +1870,9 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+
 
 
 
