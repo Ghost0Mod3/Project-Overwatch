@@ -13,6 +13,8 @@ from app.services.source_registry import (
     load_sources,
     save_sources,
 )
+from app.ui.operations_map_widget import OperationsMapWidget
+
 from PySide6.QtCore import Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import QIcon, QPixmap, QDesktopServices
 from app.services.rss_worker import RSSCollectionThread
@@ -918,43 +920,575 @@ class GlobalSignalsPage(QWidget):
 
 
 class OperationsMapPage(QWidget):
-    def __init__(self):
+    def __init__(self, application_state):
         super().__init__()
+
+        self.application_state = application_state
+        self.all_articles = []
+        self.selected_marker = None
 
         heading = QLabel("Operations Map")
         heading.setObjectName("pageTitle")
 
-        map_panel = QFrame()
-        map_panel.setObjectName("mapPanel")
-
-        map_title = QLabel("Global Operations Map")
-        map_title.setObjectName("mapTitle")
-
-        map_status = QLabel(
-            "Offline map layer not connected\n\n"
-            "Country geometry, event markers, geographic filtering, "
-            "and report-linked locations will appear here."
+        description = QLabel(
+            "Geographic view of collected public-source reporting. "
+            "Markers represent country or regional associations."
         )
-        map_status.setObjectName("mapPlaceholder")
-        map_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        map_status.setWordWrap(True)
+        description.setObjectName("pageDescription")
+        description.setWordWrap(True)
 
-        reset_button = QPushButton("Reset view")
-        reset_button.setEnabled(False)
+        self.refresh_label = QLabel(
+            "Waiting for an Active Events refresh."
+        )
+        self.refresh_label.setObjectName(
+            "mapStatusText"
+        )
 
-        map_layout = QVBoxLayout(map_panel)
-        map_layout.addWidget(map_title)
-        map_layout.addWidget(map_status, 1)
+        self.mapped_label = QLabel(
+            "Mapped regions: 0"
+        )
+        self.mapped_label.setObjectName(
+            "mapMetric"
+        )
+
+        self.unlocated_label = QLabel(
+            "Unlocated reports: 0"
+        )
+        self.unlocated_label.setObjectName(
+            "mapMetric"
+        )
+
+        self.reset_button = QPushButton(
+            "Reset View"
+        )
+        self.reset_button.clicked.connect(
+            self.reset_map
+        )
+
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
+        controls.addWidget(self.refresh_label)
+        controls.addStretch()
+        controls.addWidget(self.mapped_label)
+        controls.addWidget(self.unlocated_label)
+        controls.addWidget(self.reset_button)
+
+        self.map_widget = OperationsMapWidget()
+        self.map_widget.setObjectName(
+            "operationsMapWidget"
+        )
+        self.map_widget.marker_selected.connect(
+            self.handle_marker_selected
+        )
+        self.map_widget.map_error.connect(
+            self.handle_map_error
+        )
+
+        map_frame = QFrame()
+        map_frame.setObjectName("mapCanvas")
+
+        map_layout = QVBoxLayout(map_frame)
+        map_layout.setContentsMargins(
+            1,
+            1,
+            1,
+            1,
+        )
         map_layout.addWidget(
-            reset_button,
-            alignment=Qt.AlignmentFlag.AlignRight,
+            self.map_widget
+        )
+
+        details_panel = SectionPanel(
+            "Selected Region"
+        )
+
+        self.region_name = QLabel(
+            "No region selected"
+        )
+        self.region_name.setObjectName(
+            "selectedRegionName"
+        )
+
+        self.location_accuracy = QLabel(
+            "Select a marker to inspect "
+            "its associated reporting."
+        )
+        self.location_accuracy.setObjectName(
+            "locationAccuracy"
+        )
+        self.location_accuracy.setWordWrap(True)
+
+        self.region_report_count = QLabel(
+            "Reports: 0"
+        )
+        self.region_report_count.setObjectName(
+            "regionMetric"
+        )
+
+        self.region_watchlist_count = QLabel(
+            "Watchlist matches: 0"
+        )
+        self.region_watchlist_count.setObjectName(
+            "regionMetric"
+        )
+
+        details_panel.content_layout.addWidget(
+            self.region_name
+        )
+        details_panel.content_layout.addWidget(
+            self.location_accuracy
+        )
+        details_panel.content_layout.addWidget(
+            self.region_report_count
+        )
+        details_panel.content_layout.addWidget(
+            self.region_watchlist_count
+        )
+
+        category_panel = SectionPanel(
+            "Category Breakdown"
+        )
+
+        self.category_list = QListWidget()
+        self.category_list.setObjectName(
+            "mapCategoryList"
+        )
+        self.category_list.addItem(
+            "No region selected"
+        )
+        self.category_list.setEnabled(False)
+
+        category_panel.content_layout.addWidget(
+            self.category_list,
+            1,
+        )
+
+        right_column = QVBoxLayout()
+        right_column.setSpacing(10)
+        right_column.addWidget(details_panel)
+        right_column.addWidget(
+            category_panel,
+            1,
+        )
+
+        map_row = QHBoxLayout()
+        map_row.setSpacing(10)
+        map_row.addWidget(map_frame, 4)
+        map_row.addLayout(right_column, 1)
+
+        reports_panel = SectionPanel(
+            "Supporting Reports"
+        )
+
+        self.supporting_count = QLabel(
+            "0 reports"
+        )
+        self.supporting_count.setObjectName(
+            "mapMetric"
+        )
+
+        self.supporting_reports = QListWidget()
+        self.supporting_reports.setObjectName(
+            "mapSupportingReports"
+        )
+        self.supporting_reports.setWordWrap(True)
+        self.supporting_reports.setSpacing(3)
+        self.supporting_reports.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.supporting_reports.itemDoubleClicked.connect(
+            self.open_supporting_report
+        )
+        self.supporting_reports.addItem(
+            "Select a marker to view reports."
+        )
+        self.supporting_reports.setEnabled(False)
+
+        reports_panel.content_layout.addWidget(
+            self.supporting_count
+        )
+        reports_panel.content_layout.addWidget(
+            self.supporting_reports,
+            1,
         )
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 18, 22, 22)
-        layout.setSpacing(12)
+        layout.setContentsMargins(
+            22,
+            18,
+            22,
+            22,
+        )
+        layout.setSpacing(10)
         layout.addWidget(heading)
-        layout.addWidget(map_panel, 1)
+        layout.addWidget(description)
+        layout.addLayout(controls)
+        layout.addLayout(map_row, 3)
+        layout.addWidget(reports_panel, 2)
+
+        self.application_state.articles_changed.connect(
+            self.update_articles
+        )
+        self.application_state.snapshot_changed.connect(
+            self.update_snapshot
+        )
+        self.application_state.watchlist_matches_changed.connect(
+            self.refresh_selected_region
+        )
+
+        self.update_articles(
+            self.application_state.articles
+        )
+        self.update_snapshot(
+            self.application_state.snapshot
+        )
+
+    def update_articles(self, articles):
+        self.all_articles = list(
+            articles or []
+        )
+
+        self.map_widget.set_articles(
+            self.all_articles
+        )
+
+        mapped_article_ids = {
+            id(article)
+            for marker in self.map_widget.markers
+            for article in marker.articles
+        }
+
+        unlocated_count = sum(
+            1
+            for article in self.all_articles
+            if id(article) not in mapped_article_ids
+        )
+
+        self.mapped_label.setText(
+            f"Mapped regions: "
+            f"{len(self.map_widget.markers)}"
+        )
+        self.unlocated_label.setText(
+            f"Unlocated reports: {unlocated_count}"
+        )
+
+        self.refresh_selected_region()
+
+    def update_snapshot(self, snapshot):
+        self.refresh_label.setText(
+            "Last collection: "
+            + str(snapshot.last_refresh)
+        )
+
+    def handle_map_error(self, message):
+        self.refresh_label.setText(
+            str(message)
+        )
+        self.application_state.set_map_state(
+            "Map error"
+        )
+
+    def reset_map(self):
+        self.map_widget.reset_view()
+        self.clear_selection()
+
+    def clear_selection(self):
+        self.selected_marker = None
+
+        self.region_name.setText(
+            "No region selected"
+        )
+        self.location_accuracy.setText(
+            "Select a marker to inspect "
+            "its associated reporting."
+        )
+        self.region_report_count.setText(
+            "Reports: 0"
+        )
+        self.region_watchlist_count.setText(
+            "Watchlist matches: 0"
+        )
+
+        self.category_list.clear()
+        self.category_list.addItem(
+            "No region selected"
+        )
+        self.category_list.setEnabled(False)
+
+        self.supporting_reports.clear()
+        self.supporting_reports.addItem(
+            "Select a marker to view reports."
+        )
+        self.supporting_reports.setEnabled(False)
+        self.supporting_count.setText(
+            "0 reports"
+        )
+
+    def refresh_selected_region(
+        self,
+        ignored=None,
+    ):
+        if self.selected_marker is None:
+            return
+
+        selected_region = (
+            self.selected_marker.region
+        )
+
+        replacement = next(
+            (
+                marker
+                for marker
+                in self.map_widget.markers
+                if marker.region
+                == selected_region
+            ),
+            None,
+        )
+
+        if replacement is None:
+            self.clear_selection()
+            return
+
+        self.handle_marker_selected(
+            replacement
+        )
+
+    def handle_marker_selected(self, marker):
+        self.selected_marker = marker
+
+        self.region_name.setText(
+            marker.region.title()
+        )
+        self.location_accuracy.setText(
+            "Regional association\n"
+            "No precise event coordinates supplied"
+        )
+        self.region_report_count.setText(
+            f"Reports: {marker.count}"
+        )
+
+        marker_urls = {
+            article.url.strip().casefold()
+            for article in marker.articles
+            if article.url.strip()
+        }
+
+        matching_records = [
+            match
+            for match
+            in self.application_state.watchlist_match_records
+            if (
+                getattr(
+                    match,
+                    "article",
+                    None,
+                )
+                and match.article.url
+                .strip()
+                .casefold()
+                in marker_urls
+            )
+        ]
+
+        self.region_watchlist_count.setText(
+            f"Watchlist matches: "
+            f"{len(matching_records)}"
+        )
+
+        categories = {}
+
+        for article in marker.articles:
+            category = str(
+                article.category
+                or "UNCLASSIFIED"
+            ).upper()
+
+            categories[category] = (
+                categories.get(
+                    category,
+                    0,
+                )
+                + 1
+            )
+
+        self.category_list.clear()
+        self.category_list.setEnabled(
+            bool(categories)
+        )
+
+        for category, count in sorted(
+            categories.items(),
+            key=lambda item: (
+                -item[1],
+                item[0],
+            ),
+        ):
+            self.category_list.addItem(
+                f"{category}    {count}"
+            )
+
+        self.populate_reports(
+            marker.articles,
+            matching_records,
+        )
+
+    def populate_reports(
+        self,
+        articles,
+        matching_records,
+    ):
+        self.supporting_reports.clear()
+
+        matches_by_url = {}
+
+        for match in matching_records:
+            url_key = (
+                match.article.url
+                .strip()
+                .casefold()
+            )
+
+            matches_by_url.setdefault(
+                url_key,
+                [],
+            ).append(match)
+
+        ordered_articles = sorted(
+            articles,
+            key=lambda article: (
+                article.url.strip().casefold()
+                not in matches_by_url,
+                article.source.casefold(),
+                article.title.casefold(),
+            ),
+        )
+
+        report_count = len(
+            ordered_articles
+        )
+
+        self.supporting_count.setText(
+            f"{report_count} "
+            f"{'report' if report_count == 1 else 'reports'}"
+        )
+
+        if not ordered_articles:
+            self.supporting_reports.addItem(
+                "No reports are associated "
+                "with this marker."
+            )
+            self.supporting_reports.setEnabled(
+                False
+            )
+            return
+
+        self.supporting_reports.setEnabled(
+            True
+        )
+
+        for article in ordered_articles:
+            url_key = (
+                article.url
+                .strip()
+                .casefold()
+            )
+
+            matches = matches_by_url.get(
+                url_key,
+                [],
+            )
+
+            lines = []
+
+            if matches:
+                names = []
+
+                for match in matches:
+                    if (
+                        match.watchlist_name
+                        not in names
+                    ):
+                        names.append(
+                            match.watchlist_name
+                        )
+
+                lines.append(
+                    "["
+                    + ", ".join(names)
+                    + "]  "
+                    + article.source
+                )
+            else:
+                lines.append(
+                    article.source
+                )
+
+            lines.append(article.title)
+
+            if matches:
+                terms = []
+
+                for match in matches:
+                    for term in (
+                        match.matching_terms
+                    ):
+                        if term not in terms:
+                            terms.append(term)
+
+                if terms:
+                    lines.append(
+                        "Matched: "
+                        + ", ".join(
+                            terms[:8]
+                        )
+                    )
+            else:
+                lines.append(
+                    f"{article.category}  |  "
+                    f"{article.region}"
+                )
+
+            item = QListWidgetItem(
+                "\n".join(lines)
+            )
+            item.setData(
+                Qt.ItemDataRole.UserRole,
+                article.url,
+            )
+            item.setToolTip(
+                article.summary
+                or article.title
+            )
+
+            self.supporting_reports.addItem(
+                item
+            )
+
+    def open_supporting_report(self, item):
+        if item is None:
+            return
+
+        url = str(
+            item.data(
+                Qt.ItemDataRole.UserRole
+            )
+            or ""
+        ).strip()
+
+        if not url:
+            return
+
+        parsed_url = QUrl(url)
+
+        if (
+            parsed_url.isValid()
+            and parsed_url.scheme().casefold()
+            in ("http", "https")
+        ):
+            QDesktopServices.openUrl(
+                parsed_url
+            )
 
 
 class WatchlistsPage(QWidget):
@@ -1827,7 +2361,12 @@ class MainWindow(QMainWindow):
             ),
             "Global Signals",
         )
-        self.tabs.addTab(OperationsMapPage(), "Operations Map")
+        self.tabs.addTab(
+            OperationsMapPage(
+                self.application_state
+            ),
+            "Operations Map",
+        )
         self.tabs.addTab(WatchlistsPage(), "Watchlists")
         self.tabs.addTab(SystemStatusPage(), "System Status")
         self.tabs.addTab(
@@ -2149,6 +2688,62 @@ class MainWindow(QMainWindow):
             QLabel#mapTitle {
                 color: #D7B282;
                 font-weight: 650;
+            }
+
+            QFrame#mapCanvas {
+                background-color: #030000;
+                border: 1px solid #2B1015;
+            }
+
+            QLabel#mapStatusText {
+                color: #9A7E86;
+                font-size: 11px;
+            }
+
+            QLabel#mapMetric {
+                color: #D7B282;
+                background-color: #080304;
+                border: 1px solid #2B1015;
+                padding: 6px 9px;
+            }
+
+            QLabel#selectedRegionName {
+                color: #F1D7AD;
+                font-size: 18px;
+                font-weight: 650;
+            }
+
+            QLabel#locationAccuracy {
+                color: #9A7E86;
+                padding-bottom: 6px;
+            }
+
+            QLabel#regionMetric {
+                color: #D7B282;
+                padding: 3px 0;
+            }
+
+            QListWidget#mapCategoryList,
+            QListWidget#mapSupportingReports {
+                color: #F1D7AD;
+                background-color: #050102;
+                border: 1px solid #1D090D;
+                outline: none;
+            }
+
+            QListWidget#mapSupportingReports::item {
+                border-bottom: 1px solid #1D090D;
+                padding: 8px 10px;
+            }
+
+            QListWidget#mapSupportingReports::item:hover {
+                background-color: #100507;
+                border-left: 2px solid #80515B;
+            }
+
+            QListWidget#mapSupportingReports::item:selected {
+                background-color: #16070A;
+                border-left: 2px solid #DC143C;
             }
 
             QLabel#mapPlaceholder,
