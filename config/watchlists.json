@@ -55,7 +55,8 @@
       "taken into custody",
       "apprehended",
       "charged",
-      "indicted"
+      "indicted",
+      "swatting"
     ],
     "match_mode": "ANY",
     "regions": [],
