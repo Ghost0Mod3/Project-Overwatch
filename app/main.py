@@ -1,3 +1,5 @@
+from app.ui.system_status_page import LiveSystemStatusPage
+from app.ui.settings_page import SettingsPage, load_app_settings
 import sys
 from html import escape
 from pathlib import Path
@@ -2408,15 +2410,15 @@ class NetworkChatPage(QWidget):
 
         self.server_input = QLineEdit()
         self.server_input.setPlaceholderText("IRC server")
-        self.server_input.setText("irc.example.net")
+        self.server_input.setText(load_app_settings()["irc_server"])
 
         self.nickname_input = QLineEdit()
         self.nickname_input.setPlaceholderText("Nickname")
-        self.nickname_input.setText("ghost0mod3")
+        self.nickname_input.setText(load_app_settings()["irc_nickname"])
 
         self.channel_input = QLineEdit()
         self.channel_input.setPlaceholderText("Channel")
-        self.channel_input.setText("#the-network")
+        self.channel_input.setText(load_app_settings()["irc_channel"])
 
         self.connect_button = QPushButton("Connect")
         self.connect_button.setObjectName("primaryButton")
@@ -3108,6 +3110,175 @@ class SourcesPage(QWidget):
         )
         self.message_label.update()
 
+class OSINTWorkbenchPage(QWidget):
+    PWNDECK_URL = "https://pwndeck.com/en"
+
+    def __init__(self):
+        super().__init__()
+
+        heading = QLabel("OSINT Workbench")
+        heading.setObjectName("pageTitle")
+
+        description = QLabel(
+            "Approved external resources for authorized "
+            "public-source research and security analysis."
+        )
+        description.setObjectName("pageDescription")
+        description.setWordWrap(True)
+
+        notice = QLabel(
+            "External resources open in the default browser. "
+            "Review each service before entering sensitive information."
+        )
+        notice.setObjectName("osintNotice")
+        notice.setWordWrap(True)
+
+        resource_panel = SectionPanel(
+            "Security and Research Tools"
+        )
+
+        resource_card = QFrame()
+        resource_card.setObjectName(
+            "osintResourceCard"
+        )
+
+        resource_title = QLabel("PwnDeck")
+        resource_title.setObjectName(
+            "osintResourceTitle"
+        )
+
+        resource_type = QLabel(
+            "External browser resource"
+        )
+        resource_type.setObjectName(
+            "osintResourceType"
+        )
+
+        resource_description = QLabel(
+            "A browser-based collection of security, developer, "
+            "OSINT, encoding, cryptography, network, and web-analysis "
+            "utilities. Use tools only on systems and data you are "
+            "authorized to assess."
+        )
+        resource_description.setObjectName(
+            "osintResourceDescription"
+        )
+        resource_description.setWordWrap(True)
+
+        resource_url = QLabel(
+            "https://pwndeck.com/en"
+        )
+        resource_url.setObjectName(
+            "osintResourceUrl"
+        )
+        resource_url.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+
+        open_button = QPushButton(
+            "Open PwnDeck"
+        )
+        open_button.setObjectName(
+            "primaryButton"
+        )
+        open_button.clicked.connect(
+            self.open_pwndeck
+        )
+
+        resource_layout = QVBoxLayout(
+            resource_card
+        )
+        resource_layout.setContentsMargins(
+            16,
+            14,
+            16,
+            14,
+        )
+        resource_layout.setSpacing(7)
+        resource_layout.addWidget(
+            resource_title
+        )
+        resource_layout.addWidget(
+            resource_type
+        )
+        resource_layout.addWidget(
+            resource_description
+        )
+        resource_layout.addWidget(
+            resource_url
+        )
+
+        button_row = QHBoxLayout()
+        button_row.addStretch()
+        button_row.addWidget(open_button)
+
+        resource_layout.addLayout(
+            button_row
+        )
+
+        resource_panel.content_layout.addWidget(
+            resource_card
+        )
+        resource_panel.content_layout.addStretch()
+
+        authorization_panel = SectionPanel(
+            "Authorized Use"
+        )
+
+        authorization_text = QLabel(
+            "Use external security tools only for public-source "
+            "research, defensive analysis, controlled labs, "
+            "capture-the-flag exercises, or systems for which "
+            "you have explicit permission. Do not paste passwords, "
+            "API keys, private evidence, or confidential material "
+            "into external websites."
+        )
+        authorization_text.setObjectName(
+            "osintAuthorization"
+        )
+        authorization_text.setWordWrap(True)
+
+        authorization_panel.content_layout.addWidget(
+            authorization_text
+        )
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(
+            22,
+            18,
+            22,
+            22,
+        )
+        layout.setSpacing(12)
+        layout.addWidget(heading)
+        layout.addWidget(description)
+        layout.addWidget(notice)
+        layout.addWidget(resource_panel, 1)
+        layout.addWidget(authorization_panel)
+
+    def open_pwndeck(self):
+        self.open_external_url(
+            self.PWNDECK_URL
+        )
+
+    @staticmethod
+    def open_external_url(url):
+        parsed_url = QUrl(
+            str(url or "").strip()
+        )
+
+        if (
+            not parsed_url.isValid()
+            or parsed_url.scheme().casefold()
+            != "https"
+        ):
+            return
+
+        QDesktopServices.openUrl(
+            parsed_url
+        )
+
+
 class PlaceholderPage(QWidget):
     def __init__(self, title: str, description: str):
         super().__init__()
@@ -3180,23 +3351,13 @@ class MainWindow(QMainWindow):
             ),
             "Watchlists",
         )
-        self.tabs.addTab(SystemStatusPage(), "System Status")
+        self.tabs.addTab(LiveSystemStatusPage(self.application_state), "System Status")
         self.tabs.addTab(
             NetworkChatPage(self.application_state),
             "Network Chat",
         )
         self.tabs.addTab(
-            PlaceholderPage(
-                "Archive",
-                "Search, review, bookmark, and annotate saved reports.",
-            ),
-            "Archive",
-        )
-        self.tabs.addTab(
-            PlaceholderPage(
-                "OSINT Workbench",
-                "Authorized public-source research and evidence review.",
-            ),
+            OSINTWorkbenchPage(),
             "OSINT",
         )
         self.tabs.addTab(
@@ -3204,10 +3365,7 @@ class MainWindow(QMainWindow):
             "Sources",
         )
         self.tabs.addTab(
-            PlaceholderPage(
-                "Settings",
-                "Application behavior, appearance, paths, and permissions.",
-            ),
+            SettingsPage(self.tabs),
             "Settings",
         )
 
@@ -3238,6 +3396,11 @@ class MainWindow(QMainWindow):
         self.update_clock()
 
         self.apply_theme()
+        startup_tab = load_app_settings()["startup_tab"]
+        for index in range(self.tabs.count()):
+            if self.tabs.tabText(index) == startup_tab:
+                self.tabs.setCurrentIndex(index)
+                break
 
     def build_header(self) -> QFrame:
         header = QFrame()
@@ -3673,6 +3836,51 @@ class MainWindow(QMainWindow):
                 background-color: #080304;
                 border: 1px solid #2B1015;
                 padding: 7px 10px;
+            }
+
+            QLabel#osintNotice {
+                color: #9A7E86;
+                background-color: #080304;
+                border-left: 2px solid #80515B;
+                padding: 8px 10px;
+            }
+
+            QFrame#osintResourceCard {
+                background-color: #080304;
+                border: 1px solid #351018;
+            }
+
+            QFrame#osintResourceCard:hover {
+                background-color: #0D0406;
+                border-color: #80515B;
+            }
+
+            QLabel#osintResourceTitle {
+                color: #D7B282;
+                font-size: 19px;
+                font-weight: 700;
+            }
+
+            QLabel#osintResourceType {
+                color: #DC143C;
+                font-size: 11px;
+                font-weight: 600;
+            }
+
+            QLabel#osintResourceDescription {
+                color: #C8AFA0;
+                font-size: 13px;
+            }
+
+            QLabel#osintResourceUrl {
+                color: #80515B;
+                font-size: 11px;
+                padding-top: 4px;
+            }
+
+            QLabel#osintAuthorization {
+                color: #9A7E86;
+                line-height: 1.4;
             }
 
             QListWidget#watchlistInventory,
