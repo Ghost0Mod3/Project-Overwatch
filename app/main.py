@@ -2460,28 +2460,14 @@ class NetworkChatPage(QWidget):
             channel_buttons
         )
 
-        conversation_panel = SectionPanel("#the-network")
+        self.conversation_panel = SectionPanel("#the-network")
 
         self.chat_history = QTextBrowser()
         self.chat_history.setObjectName("chatHistory")
         self.chat_history.setOpenExternalLinks(False)
-        self.chat_history.setHtml(
-            """
-            <div style="color:#9A7E86;">
-                <p>
-                    <span style="color:#D7B282;">
-                        System:
-                    </span>
-                    Network Chat is installed but disconnected.
-                </p>
-                <p>
-                    Configure a shared IRC server before connecting.
-                </p>
-            </div>
-            """
-        )
+        self.chat_history.clear()
 
-        conversation_panel.content_layout.addWidget(
+        self.conversation_panel.content_layout.addWidget(
             self.chat_history,
             1,
         )
@@ -2500,7 +2486,7 @@ class NetworkChatPage(QWidget):
         chat_columns = QHBoxLayout()
         chat_columns.setSpacing(10)
         chat_columns.addWidget(channels_panel, 1)
-        chat_columns.addWidget(conversation_panel, 4)
+        chat_columns.addWidget(self.conversation_panel, 4)
         chat_columns.addWidget(users_panel, 1)
 
         self.message_input = QLineEdit()
@@ -2682,6 +2668,7 @@ class NetworkChatPage(QWidget):
         self.channel_list.addItem(channel)
         self.channel_list.setCurrentRow(0)
 
+        self.conversation_panel.title_label.setText(channel)
         self.append_system_message(
             f"Connected to {channel}."
         )
@@ -2786,14 +2773,16 @@ class NetworkChatPage(QWidget):
         message,
         error=False,
     ):
+        from datetime import datetime
         safe_message = escape(str(message))
+        timestamp = datetime.now().astimezone().strftime("%H:%M:%S")
 
         color = "#DC143C" if error else "#D7B282"
 
         self.chat_history.append(
             f'<p style="margin:3px 0;">'
             f'<span style="color:{color};">'
-            f'System:'
+            f'[{timestamp}] System:'
             f'</span>'
             f'<span style="color:#9A7E86;">'
             f' {safe_message}'
@@ -2828,6 +2817,9 @@ class NetworkChatPage(QWidget):
         self.user_list.clear()
         self.user_list.addItem("Not connected")
         self.user_list.setEnabled(False)
+        self.conversation_panel.title_label.setText(
+            self.channel_input.text().strip() or "Network Chat"
+        )
 
     def refresh_status_style(self):
         self.connection_status.style().unpolish(
