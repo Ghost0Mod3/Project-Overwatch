@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import json
 import queue
@@ -330,6 +330,50 @@ class IRCClientThread(QThread):
         self._outgoing.put(
             f"PRIVMSG {self.config.channel} :{message}"
         )
+
+    @staticmethod
+    def validate_channel(channel):
+        channel = str(channel or "").strip()
+
+        if (
+            not channel.startswith("#")
+            or len(channel) < 2
+            or len(channel) > 100
+            or any(
+                character.isspace()
+                or character in ",:"
+                for character in channel
+            )
+        ):
+            raise ValueError(
+                "Invalid IRC channel name."
+            )
+
+        return channel
+
+    def join_channel(self, channel):
+        channel = self.validate_channel(channel)
+
+        if not self._registered:
+            return False
+
+        self._outgoing.put(
+            f"JOIN {channel}"
+        )
+
+        return True
+
+    def leave_channel(self, channel):
+        channel = self.validate_channel(channel)
+
+        if not self._registered:
+            return False
+
+        self._outgoing.put(
+            f"PART {channel}"
+        )
+
+        return True
 
     def request_disconnect(self):
         self._stop_requested = True
